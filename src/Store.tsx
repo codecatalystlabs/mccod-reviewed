@@ -2,6 +2,7 @@ import { action, computed, observable, runInAction } from "mobx";
 import { escapeRegExp, flatten, fromPairs, isArray } from "lodash";
 import moment from "moment";
 import { resolveEventAttributeOptionCombo } from "./forms/trackerCategory";
+import { assertTrackerImport, notifyTrackerFailure } from "./forms/trackerErrors";
 import englishMeta from "./components/LanguageConfigPage/fullMetaData.json";
 import { CauseOfDeathFilter } from "./filters";
 import { ApiStore } from "./stores/api";
@@ -2285,12 +2286,8 @@ class Store {
 		} catch (error) {
 			console.error("Failed to fetch projects", error);
 
-			// Adding a fail message notification
-			notification.error({
-				message: "Failed to save MCCOD record",
-				onClick: () => { },
-				duration: 3,
-			});
+			// Show DHIS2's exact reasons in plain words
+			notifyTrackerFailure("Failed to save MCCOD record", error);
 		}
 		this.selectedOrgUnit = this.actualSelOrgUnit;
 		this.showEvents();
@@ -2304,33 +2301,34 @@ class Store {
 			rest.program,
 			this.selectedNationality
 		);
-		const result: any = await this.engine.mutate({
-			type: "create",
-			resource: "tracker",
-			params: { async: false, importStrategy: "CREATE_AND_UPDATE" },
-			data: {
-				events: [
-					{
-						...rest,
-						...(event ? { event } : {}),
-						status: "ACTIVE",
-						occurredAt: moment(eventDate).format("YYYY-MM-DDTHH:mm:ss"),
-						...(attributeOptionCombo ? { attributeOptionCombo } : {}),
-						dataValues: (rest.dataValues || []).map(({ dataElement, value }: any) => ({
-							dataElement,
-							value: String(value),
-						})),
+		const dataValues = (rest.dataValues || []).map(({ dataElement, value }: any) => ({
+			dataElement,
+			value: String(value),
+		}));
+		await assertTrackerImport(
+			() =>
+				this.engine.mutate({
+					type: "create",
+					resource: "tracker",
+					params: { async: false, importStrategy: "CREATE_AND_UPDATE" },
+					data: {
+						events: [
+							{
+								...rest,
+								...(event ? { event } : {}),
+								status: "ACTIVE",
+								occurredAt: moment(eventDate).format("YYYY-MM-DDTHH:mm:ss"),
+								...(attributeOptionCombo ? { attributeOptionCombo } : {}),
+								dataValues,
+							},
+						],
 					},
-				],
-			},
-		});
-		const report = (result?.response ?? result) as any;
-		if (report?.status === "ERROR") {
-			throw new Error(
-				report.validationReport?.errorReports?.map((e: any) => e.message).join("; ") ||
-					"DHIS2 rejected the event."
-			);
-		}
+				}),
+			{
+				dataValues,
+				read: (url) => this.engine.link.fetch(url, { cache: "no-store" }),
+			}
+		);
 	};
 
 	@action deleteEvent = async (eventId = null) => {

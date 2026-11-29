@@ -33,6 +33,7 @@ import { isArray, isEmpty } from "lodash";
 import moment from "moment";
 import DistSearchPopup, { validSearchTypes } from "./DistrictSearch";
 import { resolveEventAttributeOptionCombo } from "../forms/trackerCategory";
+import { assertTrackerImport, notifyTrackerFailure } from "../forms/trackerErrors";
 import ApprovalRights from "./ApprovalRights";
 import Declarations from "./Declarations";
 
@@ -502,28 +503,33 @@ export const DataEntryForm = observer(() => {
                         event.program,
                         store.selectedNationality
                     );
-                    const result = await store.engine.mutate({
-                        type: "create",
-                        resource: "tracker",
-                        params: { async: false, importStrategy: "CREATE_AND_UPDATE" },
-                        data: {
-                            events: [{
-                                ...event,
-                                ...(attributeOptionCombo ? { attributeOptionCombo } : {}),
-                                occurredAt: moment(eventDate).format("YYYY-MM-DDTHH:mm:ss"),
-                                dataValues: dataValues
-                                    .filter(({ value }) => value != null && value !== "")
-                                    .map(({ dataElement, value }) => ({ dataElement, value: String(value) })),
-                            }],
-                        },
-                    });
-                    if ((result?.response ?? result)?.status === "ERROR") {
-                        throw new Error("DHIS2 rejected the event");
-                    }
+                    const sendValues = dataValues
+                        .filter(({ value }) => value != null && value !== "")
+                        .map(({ dataElement, value }) => ({ dataElement, value: String(value) }));
+                    await assertTrackerImport(
+                        () => store.engine.mutate({
+                            type: "create",
+                            resource: "tracker",
+                            params: { async: false, importStrategy: "CREATE_AND_UPDATE" },
+                            data: {
+                                events: [{
+                                    ...event,
+                                    ...(attributeOptionCombo ? { attributeOptionCombo } : {}),
+                                    occurredAt: moment(eventDate).format("YYYY-MM-DDTHH:mm:ss"),
+                                    dataValues: sendValues,
+                                }],
+                            },
+                        }),
+                        {
+                            dataValues: sendValues,
+                            read: (url) => store.engine.link.fetch(url, { cache: "no-store" }),
+                        }
+                    );
                     localStorage.clear();
                     (window.parent as any).closeIframe();
                 } catch (error) {
                     console.error('Error saving data:', error);
+                    notifyTrackerFailure("Failed to save the record", error);
                 }
 
 

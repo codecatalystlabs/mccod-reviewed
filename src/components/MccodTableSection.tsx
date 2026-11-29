@@ -98,10 +98,13 @@ export const MccodTableSection: React.FC<MccodTableSectionProps> = ({
         <td>
           {causeField.codeField && (
             <Form.Item name={causeField.codeField} noStyle>
+              {/* The code is a plain box: typed by hand, or filled when a cause is picked
+                  from ICD search. (It must not inherit the cause's ICD search widget.) */}
               {childCertification ? <Input readOnly aria-label={`Line ${id} ICD-11 code`} /> : <FieldWidget
-                field={{ ...causeField, de: causeField.codeField }}
+                field={{ de: causeField.codeField, label: `Line ${id} ICD-11 code` }}
                 form={form}
                 disabled={rowCodeLocked}
+                aria-label={`Line ${id} ICD-11 code`}
               />}
             </Form.Item>
           )}
@@ -149,8 +152,8 @@ export const MccodTableSection: React.FC<MccodTableSectionProps> = ({
         <tbody>
           {renderRow("Report disease or condition directly leading to death on line", "a", "sfpqAeqKeyQ", "Ylht9kCLSRW", "WkXxkKEJLsg")}
           {renderRow("Report chain of events 'due to' (b to d) in order (if applicable)", "b", "zb7uTuBCPrN", "myydnkmLfhp", "fleGy9CvHYh")}
-          {renderRow("", "c", "QGFYJK00ES7", "aC64sB86ThG", "hO8No9fHVd2")}
-          {renderRow("", "d", "CnPGhOcERFF", "cmZrrHfTxW3", "eCVDO6lt4go")}
+          {renderRow("Due to (or as a consequence of) line b", "c", "QGFYJK00ES7", "aC64sB86ThG", "hO8No9fHVd2")}
+          {renderRow("Due to (or as a consequence of) line c", "d", "CnPGhOcERFF", "cmZrrHfTxW3", "eCVDO6lt4go")}
           
           {/* Other Conditions */}
           {renderRow("Other significant conditions contributing to death (time intervals can be included in brackets after the condition)", "Other 1", "xeE5TQLvucB", "", "")}

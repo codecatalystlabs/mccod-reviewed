@@ -59,6 +59,8 @@ import { useNinApi } from "../utils/ninApi";
 import { ICDField } from "./ICDField";
 import { FormContextBar, isFormContextReady } from "./FormContextBar";
 import { DorisReportModal } from "./DorisReportModal";
+import { certificateFilled } from "../forms/certificate";
+import { showSaveFailure } from "../forms/trackerErrors";
 import "./DynamicForm.css";
 
 const normalizeNin = (value: unknown) => typeof value === "string" ? value.trim().toUpperCase() : "";
@@ -1266,11 +1268,7 @@ export const DynamicForm = observer(() => {
       const blockers = mustCorrectFlags(flags);
       if (blockers.length) {
         goToField(blockers[0].field);
-        notification.error({
-          message: "Correct the highlighted values before saving",
-          description: blockers.map((f) => f.message).filter((m, i, all) => all.indexOf(m) === i).join(" "),
-          duration: 6,
-        });
+        showSaveFailure(`Failed to save ${def.title}`, blockers.map((f) => f.message));
         return;
       }
       const confirms = confirmFlags(flags);
@@ -1330,29 +1328,36 @@ export const DynamicForm = observer(() => {
       setSavedOnce(true);
       setSaveTrigger((t) => t + 1);
       dynamicFormStore.loadRecords(def);
+      // The ICD-11 certificate is optional. Save it with the review only when that
+      // section has been filled; if it is incomplete, say what is missing and leave
+      // the saved review alone so it can be finished later.
+      if (def.id === "pdr" && certificateFilled(values)) {
+        const problems = dynamicFormStore.certificateProblems(values);
+        if (problems.length) {
+          showSaveFailure("The ICD-11 certificate was not saved yet", problems, { saved: true });
+        } else if (await dynamicFormStore.save(values, "certify")) {
+          const linked = dynamicFormStore.recordValue(dynamicFormStore.currentEvent, def.linkedField);
+          form.setFieldsValue({ [def.linkedField]: linked });
+          setFormValues((previous) => ({ ...previous, [def.linkedField]: linked }));
+          void dynamicFormStore.loadRecords(def);
+        }
+      }
     }
   };
 
+  /**
+   * "Certify Cause of Death" saves the review and its ICD-11 certificate in the
+   * same way for every death form. The certificate is only written when the
+   * section has been filled; saving the review never requires it.
+   */
   const handleCertify = async () => {
     const values = collectValues();
-    if (def.id === "pdr") {
-      if (await dynamicFormStore.save(values, "certify")) {
-        const linked = dynamicFormStore.recordValue(dynamicFormStore.currentEvent, def.linkedField);
-        form.setFieldsValue({ [def.linkedField]: linked });
-        setFormValues((previous) => ({ ...previous, [def.linkedField]: linked }));
-        void dynamicFormStore.loadRecords(def);
-      }
+    if (!certificateFilled(values)) {
+      showSaveFailure(`Certify ${def.title}`, "Enter the cause of death in the ICD-11 certificate section first. The review can be saved without it.");
       return;
     }
-    const link = dynamicFormStore.buildMccodLink(def, values);
-    localStorage.setItem("mcodtemp", JSON.stringify(link));
-    // Hand off to the legacy MCCOD records flow, which carries the full
-    // prefill + underlying-cause logic (setNewFromLocalStorage moves pages).
-    store.openModule("records");
-    store.setNewFromLocalStorage(link);
-    await store.fetchLocalStorageEvent();
+    await handleSave();
   };
-
   const handleDoris = async () => {
     const values = collectValues();
     const updates = await dynamicFormStore.computeDoris(values);
@@ -1735,7 +1740,7 @@ export const DynamicForm = observer(() => {
             locked={false}
             skipLogic={skip} 
             dorisReport={dorisReport}
-            onSave={def.id === "pdr" ? handleCertify : handleSave}
+            onSave={handleSave}
             saving={dynamicFormStore.saving}
             finalCauseOptions={finalCauseOptions}
             onComputeDoris={debouncedDorisFields}

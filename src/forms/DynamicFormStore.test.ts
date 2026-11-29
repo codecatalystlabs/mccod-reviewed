@@ -11,7 +11,10 @@ jest.mock("../Store", () => ({
   },
 }));
 
-jest.mock("antd", () => ({ notification: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
+jest.mock("antd", () => ({
+  notification: { success: jest.fn(), error: jest.fn(), warning: jest.fn() },
+  Modal: { error: jest.fn(), warning: jest.fn() },
+}));
 
 test("saves a facility draft, completes the same event, and retains an inactive answer", async () => {
   const def = getFormDefinition("cdr");
@@ -143,6 +146,74 @@ test("maternal Tracker submissions reuse nationality and omit unchecked TRUE_ONL
   }
 });
 
+describe("optional ICD-11 certificate on a maternal review", () => {
+  const { Modal } = jest.requireMock("antd");
+  const setup = async () => {
+    const def = getFormDefinition("mdr");
+    const fetch = store.engine.link.fetch as jest.Mock;
+    const mutate = store.engine.mutate as jest.Mock;
+    mutate.mockReset();
+    mutate.mockResolvedValue({ status: "OK" });
+    Modal.error.mockClear();
+    Modal.warning.mockClear();
+    const dataElements = [{ id: maternalPregnancyOutcome, valueType: "TEXT" }];
+    fetch.mockImplementation(async (url: string) => {
+      if (url.includes("/api/programs/")) return { categoryCombo: { id: "Default0001", name: "default" } };
+      if (url.includes("programStages")) return { program: { id: "Program0001" }, programStageDataElements: dataElements.map((dataElement) => ({ dataElement })) };
+      if (url.includes("dataElements")) return { dataElements };
+      return { events: [] };
+    });
+    await dynamicFormStore.openForm(def);
+    return mutate;
+  };
+  const review = { [CASE_NUMBER_DE]: "020/Test/2026/00002", [maternalPregnancyOutcome]: "EXAMPLE" };
+
+  test("saves the review alone when the certificate section is empty", async () => {
+    const mutate = await setup();
+    expect(await dynamicFormStore.save(review)).toBe(true);
+    expect(mutate).toHaveBeenCalledTimes(1);
+    expect(mutate.mock.calls[0][0].data.events[0].programStage).not.toBe("aKclf7Yl1PE");
+  });
+
+  test("writes the certificate once something is entered in that section", async () => {
+    const mutate = await setup();
+    expect(await dynamicFormStore.save({ ...review, sfpqAeqKeyQ: "Haemorrhage" })).toBe(true);
+    const stages = mutate.mock.calls.map(([call]: any) => call.data.events[0].programStage);
+    expect(stages).toContain("aKclf7Yl1PE");
+  });
+
+  test("keeps the saved review and explains when only the certificate is rejected", async () => {
+    const mutate = await setup();
+    mutate
+      .mockResolvedValueOnce({ status: "OK" })
+      .mockRejectedValueOnce(Object.assign(new Error("An unknown error occurred - Conflict (409)"), {
+        details: { validationReport: { errorReports: [{ errorCode: "E1055", message: "Default AttributeOptionCombo is not allowed as Program has non-default CategoryCombo." }] } },
+      }));
+    expect(await dynamicFormStore.save({ ...review, sfpqAeqKeyQ: "Haemorrhage" })).toBe(true);
+    expect(Modal.warning).toHaveBeenCalledTimes(1);
+    expect(Modal.error).not.toHaveBeenCalled();
+    expect(Modal.warning.mock.calls[0][0].title).toMatch(/certificate was not saved/);
+  });
+
+  test("keeps the review and asks for the missing certificate line when it is only started", async () => {
+    const mutate = await setup();
+    expect(await dynamicFormStore.save({ ...review, zD0E77W4rFs: "KB2Z" })).toBe(true);
+    expect(mutate).toHaveBeenCalledTimes(1);
+    expect(Modal.warning).toHaveBeenCalledTimes(1);
+    expect(Modal.warning.mock.calls[0][0].title).toMatch(/certificate was not saved yet/);
+  });
+
+  test("shows a modal with the reason when the review itself cannot be saved", async () => {
+    const mutate = await setup();
+    mutate.mockRejectedValueOnce(Object.assign(new Error("An unknown error occurred - Conflict (409)"), {
+      details: { validationReport: { errorReports: [{ errorCode: "E1055", message: "Default AttributeOptionCombo is not allowed as Program has non-default CategoryCombo." }] } },
+    }));
+    expect(await dynamicFormStore.save(review)).toBe(false);
+    expect(Modal.error).toHaveBeenCalledTimes(1);
+    expect(Modal.error.mock.calls[0][0].title).toMatch(/Failed to save/);
+  });
+});
+
 test("certifies a saved perinatal review without creating a second review", async () => {
   const def = getFormDefinition("pdr");
   const fetch = store.engine.link.fetch as jest.Mock;
@@ -158,7 +229,7 @@ test("certifies a saved perinatal review without creating a second review", asyn
     return { events: [] };
   });
   await dynamicFormStore.openForm(def);
-  const values = { [CASE_NUMBER_DE]: "017/Test/2026/00001", zD0E77W4rFs: "EXAMPLE" };
+  const values = { [CASE_NUMBER_DE]: "017/Test/2026/00001", sfpqAeqKeyQ: "Haemorrhage", zD0E77W4rFs: "EXAMPLE" };
   expect(await dynamicFormStore.save(values, "certify")).toBe(false);
   expect(mutate).not.toHaveBeenCalled();
   expect(await dynamicFormStore.save(values)).toBe(true);

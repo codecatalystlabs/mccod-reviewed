@@ -14,7 +14,8 @@ import {
 } from "./pendingDataElements";
 import { mustCorrectFlags, validateReviewForm } from "./reviewValidation";
 import { resolveEventAttributeOptionCombo } from "./trackerCategory";
-import { CERTIFICATE_PLACE_OF_DEATH } from "./registry";
+import { assertTrackerImport, notifyTrackerFailure, showSaveFailure } from "./trackerErrors";
+import { certificateFilled, certificateGaps } from "./certificate";
 
 export const MATERNAL_TO_MCCOD_MAP: Record<string, string> = {
   "CupbOInqvJI": "MOstDqSY0gO", // National ID
@@ -521,19 +522,39 @@ class DynamicFormStore {
       }
       return [{ dataElement, value: value == null ? null : String(value) }];
     });
-    const result = await this.engine.mutate({
-      type: "create",
-      resource: "tracker",
-      params: { async: false, importStrategy: "CREATE_AND_UPDATE" },
-      data: { events: [{ ...event, occurredAt: eventDate + "T00:00:00.000",
-        ...(attributeOptionCombo ? { attributeOptionCombo } : {}),
+    // DHIS2 answers a rejected import with HTTP 409; turn it into the exact,
+    // readable reasons instead of a generic "Conflict (409)".
+    await assertTrackerImport(
+      () => this.engine.mutate({
+        type: "create",
+        resource: "tracker",
+        params: { async: false, importStrategy: "CREATE_AND_UPDATE" },
+        data: { events: [{ ...event, occurredAt: eventDate + "T00:00:00.000",
+          ...(attributeOptionCombo ? { attributeOptionCombo } : {}),
+          dataValues,
+        }] },
+      }),
+      {
         dataValues,
-      }] },
-    });
-    const report = result?.response ?? result;
-    if (report?.status === "ERROR") {
-      throw new Error(report.validationReport?.errorReports?.map((error: any) => error.message).join("; ") || "DHIS2 rejected the event.");
+        label: this.labelForDataElement,
+        read: (url) => this.engine.link.fetch(url, { cache: "no-store" }),
+      }
+    );
+  };
+
+  /** Question text for a DHIS2 data element UID, as the form shows it. */
+  private labelForDataElement = (dataElement: string): string | undefined => {
+    for (const section of this.activeForm?.layout || []) {
+      for (const group of section.groups) {
+        for (const field of group.fields) {
+          if (field.label && toDhis2DeId(field.de) === dataElement) {
+            return String(field.label).replace(/^\s*\d+(\.\d+)*\.?\s+/, "");
+          }
+        }
+      }
     }
+    const name = this.meta[fromDhis2DeId(dataElement)]?.name || this.meta[dataElement]?.name;
+    return name ? name.replace(/^[A-Za-z0-9]+-[A-Za-z]+-/, "").replace(/^\d+-[A-Z]+\d*\.?\s*/, "") : undefined;
   };
 
   /** Load the most recent events for this form at the selected org unit. */
@@ -691,6 +712,21 @@ class DynamicFormStore {
     this.defaultValues = values;
   };
 
+  /**
+   * What is still missing before a perinatal ICD-11 certificate can be saved and
+   * linked. Empty means it is ready. Only meaningful once the certificate has been
+   * started: an empty certificate is simply not saved.
+   */
+  certificateProblems = (values: Record<string, any>): string[] => {
+    const def = this.activeForm;
+    const problems: string[] = [];
+    if (!def) return problems;
+    if (!this.currentEvent?.event || !this.recordValue(this.currentEvent, def.caseNumberField)) {
+      problems.push("Save the perinatal death review first; the certificate is linked to it.");
+    }
+    return [...problems, ...certificateGaps(values, true)];
+  };
+
   /** Persist the review event to DHIS2 (create or update). */
   @action save = async (values: Record<string, any>, mode: "complete" | "draft" | "certify" = "complete"): Promise<boolean> => {
     const def = this.activeForm;
@@ -699,34 +735,23 @@ class DynamicFormStore {
     const certifyPerinatal = def.id === "pdr" && mode === "certify";
     if (isDraft && this.currentEvent?.status === "COMPLETED") return false;
     if (!this.program) {
-      notification.error({
-        message: "Cannot save",
-        description: def.placeholder
-          ? "This form's data elements have not been mapped to DHIS2 yet."
-          : "The program for this form could not be resolved.",
-        duration: 4,
-      });
+      showSaveFailure(`Cannot save ${def.title}`, def.placeholder
+        ? "This form's data elements have not been mapped to DHIS2 yet. Ask a DHIS2 administrator to finish the setup."
+        : "The program for this form could not be found in DHIS2. Reload the page and try again; if it keeps happening, tell your administrator.");
       return false;
     }
     const orgUnit = ((def.id === "cdr" || def.id === "pdr") && this.currentEvent?.orgUnit) || mainStore.selectedOrgUnit;
     if (!orgUnit) {
-      notification.error({ message: "Select an organisation unit first." });
+      showSaveFailure(`Cannot save ${def.title}`, "Select the organisation unit (facility) at the top of the page before saving.");
       return false;
     }
 
     if (this.saving) return false;
     if (certifyPerinatal) {
       const savedCase = this.recordValue(this.currentEvent, def.caseNumberField);
-      if (!this.currentEvent?.event || !savedCase) {
-        notification.error({ message: "Save the perinatal death review before certifying the cause of death." });
-        return false;
-      }
-      if (!answered(values.zD0E77W4rFs)) {
-        notification.error({ message: "Select an ICD-11 code for the direct cause of death before certifying." });
-        return false;
-      }
-      if (!answered(values[CERTIFICATE_PLACE_OF_DEATH])) {
-        notification.error({ message: "Enter Place of death in ICD-11 certificate details before certifying." });
+      const problems = this.certificateProblems(values);
+      if (problems.length) {
+        showSaveFailure("The ICD-11 certificate was not saved", problems, { saved: !!savedCase });
         return false;
       }
       values = { ...values, [def.caseNumberField]: savedCase };
@@ -741,7 +766,7 @@ class DynamicFormStore {
       const stay = stayDuration(values[MDR_ADMISSION], values[MDR_DEATH]);
       if (stay) MDR_STAY.forEach((de, i) => { values = { ...values, [de]: stay[i] }; });
       if (!answered(values[maternalPregnancyOutcome])) {
-        notification.error({ message: "Select the outcome of pregnancy in Section 5 before saving." });
+        showSaveFailure(`Failed to save ${def.title}`, "Select the outcome of pregnancy in Section 5.");
         return false;
       }
     }
@@ -749,11 +774,7 @@ class DynamicFormStore {
       const hidden = computeSkipState(def.id, def, values, this.meta).hiddenFields;
       const blockers = mustCorrectFlags(validateReviewForm(def.id, values, this.meta, hidden));
       if (blockers.length) {
-        notification.error({
-          message: "Correct the highlighted values before saving",
-          description: blockers.map((f) => f.message).join(" "),
-          duration: 6,
-        });
+        showSaveFailure(`Failed to save ${def.title}`, blockers.map((f) => f.message));
         return false;
       }
     }
@@ -778,7 +799,7 @@ class DynamicFormStore {
       values = { ...values, ...childDerivedValues(values, this.childFieldIds) };
       const errors = validateChildReview(values, this.childFieldIds, (de) => isYes(values, de, this.meta), original, !isDraft);
       if (errors.length) {
-        notification.error({ message: "Check the child death review", description: errors.join(" ") });
+        showSaveFailure(`Failed to save ${def.title}`, errors);
         return false;
       }
     }
@@ -796,7 +817,7 @@ class DynamicFormStore {
       const pendingChild = def.id === "cdr" && this.pendingChildEvent;
       if (!existingEventUid && pendingChild) {
         if (pendingChild.orgUnit !== orgUnit) {
-          notification.error({ message: "Return to the original facility to retry this review." });
+          showSaveFailure(`Failed to save ${def.title}`, "Return to the facility where this review was started, then save again.");
           return false;
         }
         values = { ...values, [def.caseNumberField]: pendingChild.caseNumber };
@@ -817,7 +838,7 @@ class DynamicFormStore {
         }
       }
       if (def.id === "cdr" && !existingEventUid && !values[def.caseNumberField]) {
-        notification.error({ message: "Could not assign the child death review case number." });
+        showSaveFailure(`Failed to save ${def.title}`, "A case number could not be assigned. Check your connection and try again.");
         return false;
       }
 
@@ -904,9 +925,19 @@ class DynamicFormStore {
         s.title.toUpperCase().includes("CASES OF DEATH (FRAME A)") ||
         s.title.toUpperCase().includes("CAUSE OF DEATH (FRAME A)")
       );
+      // The certificate is only written once something in that section is filled.
+      // An empty one is not saved or linked, so a review can be filed without it.
+      // A started certificate that is still incomplete is not written either; the
+      // review is saved and the user is told what the certificate still needs.
+      const certificateGapList = !def.isMccod && def.id !== "pdr" && certificateFilled(values)
+        ? certificateGaps(values, false)
+        : [];
+      if (certificateGapList.length) {
+        showSaveFailure("The ICD-11 certificate was not saved yet", certificateGapList, { saved: true });
+      }
       if (!def.isMccod && (def.id !== "pdr" || certifyPerinatal) &&
         mccodSection && def.caseNumberField && values[def.caseNumberField] &&
-        (def.id !== "cdr" || values.sfpqAeqKeyQ)) {
+        certificateFilled(values) && !certificateGapList.length) {
         const mccodDataValues: any[] = [];
         
         const mccodElements = [
@@ -1082,11 +1113,14 @@ class DynamicFormStore {
                } catch (linkErr) {
                  if (certifyPerinatal) throw linkErr;
                  console.log("Failed to write linkage field", linkErr);
+                 showSaveFailure("The certificate was saved but could not be linked to this review", linkErr, { saved: true });
                }
              }
           } catch (mccodErr) {
              if (certifyPerinatal) throw mccodErr;
              console.log("Failed to sync MCCOD event", mccodErr);
+             // The review itself is saved; say plainly that the certificate part was not.
+             showSaveFailure("The cause-of-death certificate was not saved", mccodErr, { saved: true });
           }
         }
       }
@@ -1098,11 +1132,11 @@ class DynamicFormStore {
       return true;
     } catch (e) {
       if (def.id !== "cdr") console.log("save error", e);
-      notification.error({
-        message: certifyPerinatal ? "Could not save and link the ICD-11 certificate" : `Failed to save ${def.title}`,
-        description: e instanceof Error ? e.message : undefined,
-        duration: 4,
-      });
+      if (certifyPerinatal) {
+        showSaveFailure("The ICD-11 certificate was not saved", e, { saved: true });
+      } else {
+        notifyTrackerFailure(`Failed to save ${def.title}`, e);
+      }
       return false;
     } finally {
       runInAction(() => (this.saving = false));

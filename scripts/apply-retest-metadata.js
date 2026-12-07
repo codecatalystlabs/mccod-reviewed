@@ -17,8 +17,9 @@
  *      "Health Facility Type" set (also used by 4.3) is left untouched.
  *   3. Adds "1-4hrs" and "4-6hrs" to the duration of labour option set.
  *   4. Adds "Others" to the MCH017 "referred from" option set.
- *   5. Creates the 85 new data elements in scripts/retest-data-elements.json
- *      (28 MCH020, 57 MCH017) with the UIDs the app already expects.
+ *   5. Creates the 88 new data elements in scripts/retest-data-elements.json
+ *      (28 MCH020, 60 MCH017) with the UIDs the app already expects, and changes
+ *      the MCH017 neonatal admission field (VsTOk8MFAc2) from Time to Date and time.
  *   6. Attaches the new data elements, and 13 existing MCH017 data elements,
  *      to the MCH020 (YXed7PnLRco) and MCH017 (CGz50G2MY16) program stages.
  *
@@ -57,6 +58,7 @@ const PLACE_EXTRA = ["TBA", "Home", "On the way"];
 const LABOUR_DURATION_DE = "NKKunKgeJiD";
 const LABOUR_EXTRA = ["1-4hrs", "4-6hrs"];
 const REFERRED_FROM_DE = "o03g3QSYR0b";
+const NEONATAL_ADMISSION_DE = "VsTOk8MFAc2";
 
 const log = (...args) => console.log(...args);
 const api = async (method, url, body) => {
@@ -178,6 +180,21 @@ async function main() {
   }
   log(`5. Data elements to create: ${toCreate.length} of ${DES.length}`);
   if (toCreate.length) await importMetadata("new data elements", { dataElements: toCreate });
+
+  // --- 5b. Neonatal admission: time only -> date and time ------------------------
+  const { json: admission } = await api("GET", `dataElements/${NEONATAL_ADMISSION_DE}?fields=:owner`);
+  if (admission.valueType === "DATETIME") log("5b. Neonatal admission is already Date and time");
+  else {
+    log(`5b. Neonatal admission ${NEONATAL_ADMISSION_DE}: ${admission.valueType} -> DATETIME`);
+    try {
+      await importMetadata("neonatal admission date and time", {
+        dataElements: [{ ...admission, valueType: "DATETIME", name: "017-PDR-Neonatal admission date and time" }],
+      });
+    } catch (error) {
+      log("   DHIS2 refused the change (", String(error.message || error).slice(0, 200), ")");
+      log("   Change the value type by hand: Maintenance > Data element > 017-PDR-Neonatal Admission Time > Date and time.");
+    }
+  }
 
   // --- 6. Attach to the program stages ------------------------------------------
   for (const [form, stageId] of Object.entries(STAGES)) {

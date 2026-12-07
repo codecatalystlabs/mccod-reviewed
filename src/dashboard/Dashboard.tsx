@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import moment from "moment";
-import { Alert, Button, DatePicker, Empty, Input, Progress, Radio, Skeleton, Table, Tabs, Tag, Tooltip, TreeSelect, message } from "antd";
+import { Alert, Button, DatePicker, Empty, Input, Progress, Radio, Select, Skeleton, Table, Tabs, Tag, Tooltip, TreeSelect, message } from "antd";
 import { useStore } from "../Context";
 import { dynamicFormStore } from "../forms/DynamicFormStore";
 import { FormId } from "../forms/types";
+import { APPROVAL_OPTIONS, ApprovalFilter, SEARCH_FIELDS, SearchField } from "../forms/recordSearch";
 import { Chart } from "./Chart";
 import { LoadedData, Scope, loadDashboard, loadScope } from "./dashboardApi";
 import {
@@ -17,6 +18,7 @@ import {
   PeriodPreset,
   StatusFilter,
   breakdownByChild,
+  attachSearch,
   computeKpis,
   filterRecords,
   isDraft,
@@ -42,6 +44,10 @@ const PERIODS: { key: PeriodPreset; label: string }[] = [
 const STATUS_TABS: { key: StatusFilter; label: string; hint: string }[] = [
   { key: "all", label: "All", hint: "Every record in this view" },
   { key: "certify", label: "Need ICD-11 certification", hint: "Maternal and perinatal reviews with no certified cause yet" },
+  { key: "duplicates", label: "Possible duplicates", hint: "Same facility and form with matching case number, NIN, or IP number" },
+  { key: "unlinkedNotifications", label: "Unreviewed notifications", hint: "Maternal or perinatal notifications with no matching review yet" },
+  { key: "unapproved", label: "Not approved", hint: "Records without certificate approval" },
+  { key: "missingCase", label: "Missing case number", hint: "Records with no National Case Number" },
   { key: "flags", label: "Need correction", hint: "Records that break a rule the form would block on" },
   { key: "drafts", label: "Drafts", hint: "Saved but not completed" },
   { key: "overdue", label: "Overdue child reviews", hint: "More than 7 days since the date of death and still a draft" },
@@ -54,6 +60,9 @@ const issuesOf = (r: DashRecord): { label: string; color: string; tip?: string }
   const out: { label: string; color: string; tip?: string }[] = [];
   out.push(isDraft(r) ? { label: "Draft", color: "blue" } : { label: "Completed", color: "green" });
   if (needsCertification(r)) out.push({ label: "Needs certification", color: "orange" });
+  if (r.duplicateReason) out.push({ label: "Possible duplicate", color: "magenta", tip: r.duplicateReason });
+  if (r.unlinkedNotification) out.push({ label: "Unreviewed notification", color: "gold" });
+  if (r.missingCaseNumber) out.push({ label: "No case no.", color: "volcano" });
   if (r.overdue) out.push({ label: "Overdue", color: "red" });
   if (r.flags.length) out.push({ label: "Needs correction", color: "red", tip: r.flags.join(" ") });
   return out;
@@ -66,6 +75,8 @@ interface SavedView {
   status: StatusFilter;
   month: string | null;
   search: string;
+  searchField: SearchField;
+  approval: ApprovalFilter;
   trail: OuRef[];
   areaView: "chart" | "table";
 }
@@ -96,6 +107,8 @@ export const Dashboard = observer(() => {
   const [status, setStatus] = useState<StatusFilter>(savedView ? savedView.status : "all");
   const [month, setMonth] = useState<string | null>(savedView ? savedView.month : null);
   const [search, setSearch] = useState(savedView ? savedView.search : "");
+  const [searchField, setSearchField] = useState<SearchField>(savedView ? savedView.searchField : "all");
+  const [approval, setApproval] = useState<ApprovalFilter>(savedView ? savedView.approval : "all");
   const [areaView, setAreaView] = useState<"chart" | "table">(savedView ? savedView.areaView : "chart");
   const forceReload = useRef(false);
   const restoredView = useRef(!!savedView);
@@ -190,51 +203,51 @@ export const Dashboard = observer(() => {
   }, [rangeKey]);
 
   useEffect(() => {
-    savedView = { preset, custom, forms, status, month, search, trail, areaView };
-  }, [preset, custom, forms, status, month, search, trail, areaView]);
+    savedView = { preset, custom, forms, status, month, search, searchField, approval, trail, areaView };
+  }, [preset, custom, forms, status, month, search, searchField, approval, trail, areaView]);
 
   const areaId = trail.length ? trail[trail.length - 1].id : null;
   const levelName = (level: number) => (scope?.levels[level] || `Level ${level}`);
 
   // --- derived data ----------------------------------------------------------
-  const records = data?.records || [];
+  const records = useMemo(() => attachSearch(data?.records || []), [data]);
 
   /** Records for the chosen area, form and search; the status tabs count from here. */
   const base = useMemo(
-    () => filterRecords(records, { forms, month, status: "all", search }, areaId),
-    [records, forms, month, search, areaId]
+    () => filterRecords(records, { forms, month, status: "all", search, searchField, approval }, areaId),
+    [records, forms, month, search, searchField, approval, areaId]
   );
   const filtered = useMemo(
-    () => filterRecords(records, { forms, month, status, search }, areaId),
-    [records, forms, month, status, search, areaId]
+    () => filterRecords(records, { forms, month, status, search, searchField, approval }, areaId),
+    [records, forms, month, status, search, searchField, approval, areaId]
   );
   const kpis = useMemo(() => computeKpis(base), [base]);
 
   const noMonthBase = useMemo(
-    () => filterRecords(records, { forms, month: null, status, search }, areaId),
-    [records, forms, status, search, areaId]
+    () => filterRecords(records, { forms, month: null, status, search, searchField, approval }, areaId),
+    [records, forms, status, search, searchField, approval, areaId]
   );
   const months = useMemo(() => monthsBetween(range[0], range[1]), [rangeKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const trend = useMemo(() => trendByMonth(noMonthBase, months, forms), [noMonthBase, months, forms]);
 
   const allFormsBase = useMemo(
-    () => filterRecords(records, { forms: DASH_FORMS, month, status, search }, areaId),
-    [records, month, status, search, areaId]
+    () => filterRecords(records, { forms: DASH_FORMS, month, status, search, searchField, approval }, areaId),
+    [records, month, status, search, searchField, approval, areaId]
   );
   const formCounts = useMemo(() => {
-    const out: Record<FormId, number> = { mdr: 0, pdr: 0, cdr: 0, mccod: 0 };
+    const out: Record<FormId, number> = { mdr: 0, pdr: 0, cdr: 0, mccod: 0, mdn: 0, pdn: 0 };
     allFormsBase.forEach((r) => (out[r.form] += 1));
     return out;
   }, [allFormsBase]);
 
   const known = useMemo(() => {
-    const noFilters = forms.length === DASH_FORMS.length && status === "all" && !month && !search.trim();
+    const noFilters = forms.length === DASH_FORMS.length && status === "all" && !month && !search.trim() && approval === "all";
     if (!noFilters || !scope) return [];
     if (!areaId) return scope.roots;
     return (store.userOrgUnits || [])
       .filter((u: any) => u.parent?.id === areaId || u.pId === areaId)
       .map((u: any) => ({ id: u.id, name: u.name, level: u.level, leaf: !!u.leaf }));
-  }, [forms, status, month, search, scope, areaId, store.userOrgUnits]);
+  }, [forms, status, month, search, approval, scope, areaId, store.userOrgUnits]);
 
   const rows: AreaRow[] = useMemo(
     () => breakdownByChild(filtered, areaId, known).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name)),
@@ -255,12 +268,14 @@ export const Dashboard = observer(() => {
   };
   const goToCrumb = (index: number) => setTrail((t) => t.slice(0, index + 1));
   const goToTop = () => setTrail([]);
-  const filtersActive = forms.length !== DASH_FORMS.length || status !== "all" || !!month || !!search.trim();
+  const filtersActive = forms.length !== DASH_FORMS.length || status !== "all" || !!month || !!search.trim() || approval !== "all";
   const clearFilters = () => {
     setForms(DASH_FORMS);
     setStatus("all");
     setMonth(null);
     setSearch("");
+    setSearchField("all");
+    setApproval("all");
   };
   const pickStatus = (s: StatusFilter) => {
     setStatus((cur) => (cur === s ? "all" : s));
@@ -579,6 +594,10 @@ export const Dashboard = observer(() => {
     { key: "all", label: "Records", value: kpis.total, tone: "blue", hint: "Everything in this view" },
     { key: "completed", label: "Completed", value: kpis.completed, tone: "green", hint: "Saved as complete" },
     { key: "certify", label: "Need ICD-11 certification", value: kpis.certify, tone: "orange", hint: "Maternal and perinatal, no certified cause yet" },
+    { key: "duplicates", label: "Possible duplicates", value: kpis.duplicates, tone: "red", hint: "Same facility & form with matching case no., NIN, or IP no." },
+    { key: "unlinkedNotifications", label: "Unreviewed notifications", value: kpis.unlinkedNotifications, tone: "orange", hint: "Maternal/perinatal notifications with no matching review yet" },
+    { key: "unapproved", label: "Not approved", value: kpis.unapproved, tone: "slate", hint: "Records without certificate approval" },
+    { key: "missingCase", label: "Missing case no.", value: kpis.missingCase, tone: "orange", hint: "Records without a National Case Number" },
     { key: "flags", label: "Need correction", value: kpis.flags, tone: "red", hint: "Break a rule the form blocks on" },
     { key: "drafts", label: "Drafts", value: kpis.drafts, tone: "slate", hint: "Saved, not completed" },
     { key: "overdue", label: "Overdue child reviews", value: kpis.overdue, tone: "red", hint: "Draft and more than 7 days since death" },
@@ -667,13 +686,34 @@ export const Dashboard = observer(() => {
         </div>
         <div className="dash-control dash-control--grow">
           <label>Search</label>
-          <Input.Search
-            allowClear
-            size="small"
-            placeholder="Case number or area name"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+          <div className="dash-search">
+            <Select
+              size="small"
+              value={searchField}
+              onChange={(v: SearchField) => setSearchField(v)}
+              style={{ width: 170 }}
+              aria-label="Search in"
+            >
+              {SEARCH_FIELDS.map((f) => (
+                <Select.Option key={f.value} value={f.value}>{f.label}</Select.Option>
+              ))}
+            </Select>
+            <Input.Search
+              allowClear
+              size="small"
+              placeholder={searchField === "dob" ? "e.g. 20/11/2026" : searchField === "all" ? "Case no., IP no., name, NIN, place, area" : "Search..."}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+        </div>
+        <div className="dash-control">
+          <label>Approval</label>
+          <Select size="small" value={approval} onChange={(v: ApprovalFilter) => setApproval(v)} style={{ width: 150 }}>
+            {APPROVAL_OPTIONS.map((o) => (
+              <Select.Option key={o.value} value={o.value}>{o.label}</Select.Option>
+            ))}
+          </Select>
         </div>
         {filtersActive && <Button type="link" onClick={clearFilters}>Clear filters</Button>}
       </div>

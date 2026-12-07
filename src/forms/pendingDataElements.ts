@@ -185,8 +185,8 @@ export const PENDING_DATA_ELEMENTS: PendingDataElement[] = [
     placeholder: "NEW_pdr_neonatal_admission_time",
     form: "pdr",
     paperItem: "3.8.1.1",
-    name: "If Neonatal death, time of Admission",
-    valueType: "TIME",
+    name: "If Neonatal death, date and time of Admission",
+    valueType: "DATETIME",
     inLayout: true,
   },
 ];

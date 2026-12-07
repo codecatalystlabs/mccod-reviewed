@@ -136,7 +136,7 @@ describe("red flags", () => {
       PbayNOhXnyx: "true", aCzqBYUkfDe: "Not Delivered", CupbOInqvJI: "123",
     });
     expect(flags).toEqual(expect.arrayContaining([
-      "Blood pressure not possible.", "Temperature must be 30 to 43 °C.", "Hb must be 2 to 20 g/dL.",
+      "Blood pressure not possible.", "Temperature must be 34 to 42 °C.", "Hb must be 2 to 20 g/dL.",
       "Weight must be 300 to 6,000 g.", "Death cannot be before admission.",
       "Delivery and outcome disagree.", "NIN must have 14 characters.",
     ]));
@@ -155,15 +155,15 @@ describe("red flags", () => {
   });
 
   test("a flag on a closed question is dropped", () => {
-    const flags = validateReviewForm("mdr", { XW2CKaAiMKc: 99999 }, {}, new Set(["XW2CKaAiMKc"]));
+    const flags = validateReviewForm("mdr", { NEW_mdr_death_place_type: "HealthFacility", XW2CKaAiMKc: 99999 }, {}, new Set(["XW2CKaAiMKc"]));
     expect(flags).toHaveLength(0);
-    expect(flagsByField(validateReviewForm("mdr", { XW2CKaAiMKc: 99999 }))["XW2CKaAiMKc"].type).toBe("mustCorrect");
+    expect(flagsByField(validateReviewForm("mdr", { NEW_mdr_death_place_type: "HealthFacility", XW2CKaAiMKc: 99999 }))["XW2CKaAiMKc"].type).toBe("mustCorrect");
   });
 
   test("recommendation timeframes may be in the future", () => {
     const future = moment().add(30, "days").format("YYYY-MM-DD");
     const meta = { NEW_mdr_rec1_date: { id: "x", name: "x", valueType: "DATE" } };
-    expect(validateReviewForm("mdr", { NEW_mdr_rec1_date: future }, meta)).toHaveLength(0);
+    expect(validateReviewForm("mdr", { NEW_mdr_death_place_type: "HealthFacility", NEW_mdr_rec1_date: future }, meta)).toHaveLength(0);
   });
 
   test("MCH017 weeks, Apgar, fetal heart and prematurity", () => {
@@ -185,5 +185,41 @@ describe("red flags", () => {
     expect(messages("pdr", {
       RpkIvgOOZJt: "2026-09-01", Dq9aH0aZ2wb: "2026-11-20", TiPl1iLI30H: "Neonatal Death",
     })).toContain("Neonatal death must be within 28 days.");
+  });
+
+  test("temperature limits are 34 to 42 °C", () => {
+    expect(messages("mdr", { NEW_mdr_death_place_type: "HealthFacility", c8hsSJy63ay: 33.9 })).toContain("Temperature must be 34 to 42 °C.");
+    expect(messages("mdr", { NEW_mdr_death_place_type: "HealthFacility", c8hsSJy63ay: 42.1 })).toContain("Temperature must be 34 to 42 °C.");
+    expect(messages("mdr", { NEW_mdr_death_place_type: "HealthFacility", c8hsSJy63ay: 34 })).toEqual([]);
+    expect(messages("mdr", { NEW_mdr_death_place_type: "HealthFacility", c8hsSJy63ay: 42 })).toEqual([]);
+  });
+
+  test("3.1 Where did the death occur? is mandatory on MDR", () => {
+    expect(messages("mdr", {})).toContain("3.1 Where did the death occur? is required.");
+    expect(messages("mdr", { NEW_mdr_death_place_type: "Home" })).not.toContain("3.1 Where did the death occur? is required.");
+  });
+
+  test("MCH017 neonatal admission must lie between delivery and death", () => {
+    expect(messages("pdr", {
+      RpkIvgOOZJt: "2026-11-20T08:00", NEW_pdr_neonatal_admission_time: "2026-11-20T07:00", Dq9aH0aZ2wb: "2026-11-21T08:00",
+    })).toContain("Admission cannot be before delivery.");
+    expect(messages("pdr", {
+      RpkIvgOOZJt: "2026-11-20T08:00", NEW_pdr_neonatal_admission_time: "2026-11-22T07:00", Dq9aH0aZ2wb: "2026-11-21T08:00",
+    })).toContain("Death cannot be before admission.");
+  });
+});
+
+describe("MCH017 time spent in the facility", () => {
+  test("is calculated from admission and death and locked", () => {
+    const values = { NEW_pdr_neonatal_admission_time: "2026-11-20T08:00", Dq9aH0aZ2wb: "2026-11-21T10:30" };
+    const patch = applySkipEffects({ Dq9aH0aZ2wb: values.Dq9aH0aZ2wb }, values, {}, "pdr", pdr, {});
+    expect([patch.NEW_pdr_neonatal_stay_days, patch.NEW_pdr_neonatal_stay_hours, patch.NEW_pdr_neonatal_stay_minutes])
+      .toEqual([1, 2, 30]);
+    const skip = computeSkipState("pdr", pdr, values, {});
+    expect(skip.disabledFields.has("NEW_pdr_neonatal_stay_days")).toBe(true);
+  });
+
+  test("is closed for a stillbirth", () => {
+    expect(hidden(pdr, { TiPl1iLI30H: "Fresh Still Birth" }).has("NEW_pdr_neonatal_stay_days")).toBe(true);
   });
 });

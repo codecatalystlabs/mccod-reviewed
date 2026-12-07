@@ -4,14 +4,27 @@ import { FormId } from "../forms/types";
 import { childDateOfDeath, isChildReviewOverdue } from "../forms/childReview";
 import { fromDhis2DeId } from "../forms/pendingDataElements";
 import { validateReviewForm } from "../forms/reviewValidation";
+import {
+  ApprovalFilter,
+  SearchField,
+  SearchIndex,
+  approvalOf,
+  buildSearchIndex,
+  certificateIdOf,
+  isApproved,
+  matchesApproval,
+  matchesIndex,
+} from "../forms/recordSearch";
 
-export const DASH_FORMS: FormId[] = ["mdr", "pdr", "cdr", "mccod"];
+export const DASH_FORMS: FormId[] = ["mdr", "pdr", "cdr", "mccod", "mdn", "pdn"];
 
 export const FORM_LABEL: Record<FormId, string> = {
   mdr: "Maternal",
   pdr: "Perinatal",
   cdr: "Child",
   mccod: "ICD-11 certificate",
+  mdn: "Maternal notification",
+  pdn: "Perinatal notification",
 };
 
 export const FORM_COLOR: Record<FormId, string> = {
@@ -19,6 +32,8 @@ export const FORM_COLOR: Record<FormId, string> = {
   pdr: "#1f7a4d",
   cdr: "#b5651d",
   mccod: "#1c5fb0",
+  mdn: "#9d174d",
+  pdn: "#047857",
 };
 
 export interface OuRef {
@@ -54,6 +69,16 @@ export interface DashRecord {
   overdue: boolean;
   flags: string[];
   raw: RawEvent;
+  /** Text each search field is matched against; see attachSearch. */
+  searchIndex?: SearchIndex;
+  /** Approval note of the record, or of its linked certificate. */
+  approval?: string;
+  /** Non-empty when another record in the same facility & form shares case number, NIN, or IP number. */
+  duplicateReason?: string;
+  /** True for a notification (mdn/pdn) that has no matching review (mdr/pdr) by case number. */
+  unlinkedNotification?: boolean;
+  /** True when the record has no National Case Number. */
+  missingCaseNumber?: boolean;
 }
 
 // Data elements used by the dashboard (see registry.ts / DynamicFormStore.ts).
@@ -115,7 +140,7 @@ export const toRecord = (
     month: date.slice(0, 7),
     status,
     updatedAt: ev.updatedAt || ev.createdAt || "",
-    caseNumber: (values[CASE_NUMBER_DE] || "").trim(),
+    caseNumber: (values[CASE_NUMBER_DE] || values["uSXwOjWCZs1"] || "").trim(),
     cause: (values[FINAL_CAUSE_TEXT] || values[CAUSE_A_TEXT] || "").trim(),
     certified,
     overdue,
@@ -126,7 +151,15 @@ export const toRecord = (
 
 // --- Filters -----------------------------------------------------------------
 
-export type AttentionKind = "certify" | "drafts" | "overdue" | "flags";
+export type AttentionKind =
+  | "certify"
+  | "drafts"
+  | "overdue"
+  | "flags"
+  | "duplicates"
+  | "unapproved"
+  | "unlinkedNotifications"
+  | "missingCase";
 export type StatusFilter = "all" | "completed" | AttentionKind;
 
 export interface RecordFilters {
@@ -135,6 +168,9 @@ export interface RecordFilters {
   month?: string | null;
   status: StatusFilter;
   search: string;
+  /** Which detail the search text is matched against; any when absent. */
+  searchField?: SearchField;
+  approval?: ApprovalFilter;
 }
 
 /**
@@ -159,6 +195,14 @@ export const matchesStatus = (r: DashRecord, status: StatusFilter) => {
       return r.overdue;
     case "flags":
       return r.flags.length > 0;
+    case "duplicates":
+      return !!r.duplicateReason;
+    case "unapproved":
+      return !isApproved(r.approval || "");
+    case "unlinkedNotifications":
+      return !!r.unlinkedNotification;
+    case "missingCase":
+      return !!r.missingCaseNumber;
     default:
       return true;
   }
@@ -173,14 +217,100 @@ export const filterRecords = (
   areaId: string | null
 ): DashRecord[] => {
   const q = f.search.trim().toLowerCase();
+  const field = f.searchField || "all";
   return records.filter(
     (r) =>
       f.forms.includes(r.form) &&
       inArea(r, areaId) &&
       (!f.month || r.month === f.month) &&
       matchesStatus(r, f.status) &&
-      (!q || r.caseNumber.toLowerCase().includes(q) || r.path.some((p) => p.name.toLowerCase().includes(q)))
+      matchesApproval(r.approval || "", f.approval || "all") &&
+      matchesSearchText(r, field, q)
   );
+};
+
+const matchesSearchText = (r: DashRecord, field: SearchField, q: string) => {
+  if (!q) return true;
+  if (r.searchIndex && matchesIndex(r.searchIndex, field, q, r.approval)) return true;
+  if (field !== "all") return false;
+  // Everything else a record can be found by: its case number and the areas it sits in.
+  return r.caseNumber.toLowerCase().includes(q) || r.path.some((p) => p.name.toLowerCase().includes(q));
+};
+
+/**
+ * Add what searching needs. A review is searched on its own answers and those of
+ * its ICD-11 certificate, matched by case number or by the certificate it links to.
+ */
+export const attachSearch = (records: DashRecord[]): DashRecord[] => {
+  const certificates = new Map<string, Record<string, string>>();
+  for (const r of records) {
+    if (r.form !== "mccod") continue;
+    const values = valuesOf(r.raw);
+    certificates.set(r.id, values);
+    if (r.caseNumber) certificates.set(r.caseNumber, values);
+  }
+  const enriched = records.map((r) => {
+    const values = valuesOf(r.raw);
+    const certificate =
+      r.form === "mccod" ? null : certificates.get(r.caseNumber) || certificates.get(certificateIdOf(values)) || null;
+    return {
+      ...r,
+      searchIndex: buildSearchIndex(r.form, values, certificate),
+      approval: approvalOf(r.form, values, certificate),
+      missingCaseNumber: !r.caseNumber,
+    };
+  });
+
+  // Detect possible duplicates (same facility + same form + same case number, NIN, or IP number)
+  const caseCounts = new Map<string, number>();
+  const ninCounts = new Map<string, number>();
+  const ipCounts = new Map<string, number>();
+  const mdrCases = new Set<string>();
+  const pdrCases = new Set<string>();
+
+  for (const r of enriched) {
+    const cn = r.caseNumber.trim().toLowerCase();
+    if (cn) {
+      const k = `${r.form}|${r.orgUnit}|${cn}`;
+      caseCounts.set(k, (caseCounts.get(k) || 0) + 1);
+      if (r.form === "mdr") mdrCases.add(cn);
+      if (r.form === "pdr") pdrCases.add(cn);
+    }
+    const nin = (r.searchIndex?.nin || "").split("|")[0].trim();
+    if (nin) {
+      const k = `${r.form}|${r.orgUnit}|${nin}`;
+      ninCounts.set(k, (ninCounts.get(k) || 0) + 1);
+    }
+    const ip = (r.searchIndex?.ip || "").split("|")[0].trim();
+    if (ip) {
+      const k = `${r.form}|${r.orgUnit}|${ip}`;
+      ipCounts.set(k, (ipCounts.get(k) || 0) + 1);
+    }
+  }
+
+  return enriched.map((r) => {
+    const reasons: string[] = [];
+    const cn = r.caseNumber.trim().toLowerCase();
+    if (cn && (caseCounts.get(`${r.form}|${r.orgUnit}|${cn}`) || 0) > 1) {
+      reasons.push("Duplicate case number");
+    }
+    const nin = (r.searchIndex?.nin || "").split("|")[0].trim();
+    if (nin && (ninCounts.get(`${r.form}|${r.orgUnit}|${nin}`) || 0) > 1) {
+      reasons.push("Duplicate NIN");
+    }
+    const ip = (r.searchIndex?.ip || "").split("|")[0].trim();
+    if (ip && (ipCounts.get(`${r.form}|${r.orgUnit}|${ip}`) || 0) > 1) {
+      reasons.push("Duplicate IP number");
+    }
+    const unlinkedNotification =
+      (r.form === "mdn" && (!cn || !mdrCases.has(cn))) ||
+      (r.form === "pdn" && (!cn || !pdrCases.has(cn)));
+    return {
+      ...r,
+      duplicateReason: reasons.length ? reasons.join("; ") : undefined,
+      unlinkedNotification,
+    };
+  });
 };
 
 // --- Aggregates ----------------------------------------------------------------
@@ -192,6 +322,10 @@ export interface Kpis {
   drafts: number;
   overdue: number;
   flags: number;
+  duplicates: number;
+  unapproved: number;
+  unlinkedNotifications: number;
+  missingCase: number;
 }
 
 export const computeKpis = (records: DashRecord[]): Kpis => ({
@@ -201,6 +335,10 @@ export const computeKpis = (records: DashRecord[]): Kpis => ({
   drafts: records.filter(isDraft).length,
   overdue: records.filter((r) => r.overdue).length,
   flags: records.filter((r) => r.flags.length > 0).length,
+  duplicates: records.filter((r) => !!r.duplicateReason).length,
+  unapproved: records.filter((r) => !isApproved(r.approval || "")).length,
+  unlinkedNotifications: records.filter((r) => !!r.unlinkedNotification).length,
+  missingCase: records.filter((r) => !!r.missingCaseNumber).length,
 });
 
 export const monthsBetween = (from: moment.Moment, to: moment.Moment): string[] => {
@@ -231,7 +369,7 @@ export interface AreaRow {
   attention: number;
 }
 
-const emptyCounts = (): Record<FormId, number> => ({ mdr: 0, pdr: 0, cdr: 0, mccod: 0 });
+const emptyCounts = (): Record<FormId, number> => ({ mdr: 0, pdr: 0, cdr: 0, mccod: 0, mdn: 0, pdn: 0 });
 
 /**
  * Break the records under `areaId` down by the next level of the hierarchy.
@@ -297,6 +435,10 @@ export const queueFor = (records: DashRecord[], kind: AttentionKind) => {
     drafts: isDraft,
     overdue: (r) => r.overdue,
     flags: (r) => r.flags.length > 0,
+    duplicates: (r) => !!r.duplicateReason,
+    unapproved: (r) => !isApproved(r.approval || ""),
+    unlinkedNotifications: (r) => !!r.unlinkedNotification,
+    missingCase: (r) => !!r.missingCaseNumber,
   };
   return records
     .filter(pick[kind])

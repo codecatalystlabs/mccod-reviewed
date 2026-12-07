@@ -137,7 +137,9 @@ export const App = observer(() => {
       ) : store.activeModule === "mdr" ||
         store.activeModule === "pdr" ||
         store.activeModule === "cdr" ||
-        store.activeModule === "mccod" ? (
+        store.activeModule === "mccod" ||
+        store.activeModule === "mdn" ||
+        store.activeModule === "pdn" ? (
         <DynamicForm />
       ) : store.currentPage === "4" ? (
         <div className="p-2">

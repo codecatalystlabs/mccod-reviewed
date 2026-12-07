@@ -41,3 +41,20 @@ export const certificateGaps = (values: Record<string, any>, perinatal: boolean)
   }
   return gaps;
 };
+
+/**
+ * Maternal reviews capture age in years, not date of birth. For the linked
+ * certificate, estimate date of birth as Jan 1 of (currentYear - age).
+ */
+export const estimatedBirthDateFromAge = (
+  age: unknown,
+  currentYear: number = new Date().getFullYear()
+): string | undefined => {
+  if (age === undefined || age === null || String(age).trim() === "") return undefined;
+  const years = Math.floor(Number(age));
+  if (!Number.isFinite(years) || years < 0) return undefined;
+  const birthYear = currentYear - years;
+  if (birthYear < 1900 || birthYear > currentYear) return undefined;
+  return `${birthYear}-01-01`;
+};
+

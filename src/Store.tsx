@@ -311,8 +311,8 @@ class Store {
 	@observable sorter = "created:desc";
 	@observable search = "";
 	@observable currentPage = "1";
-	@observable activeModule: "home" | "dashboard" | "records" | "mdr" | "pdr" | "cdr" | "mccod" = "home";
-	@observable activeFormId: "mdr" | "pdr" | "cdr" | "mccod" | null = null;
+	@observable activeModule: "home" | "dashboard" | "records" | "mdr" | "pdr" | "cdr" | "mccod" | "mdn" | "pdn" = "home";
+	@observable activeFormId: "mdr" | "pdr" | "cdr" | "mccod" | "mdn" | "pdn" | null = null;
 	@observable programOrganisationUnits = []; /** !!!!!!!!!! */
 	@observable allOrgUnits: any = null;
 	@observable currentEvent: any;
@@ -453,10 +453,10 @@ class Store {
 	/** True when a form was opened from the dashboard, so the form can offer a way back. */
 	@observable returnToDashboard: boolean = false;
 
-	@action openModule = (m: "home" | "dashboard" | "records" | "mdr" | "pdr" | "cdr" | "mccod") => {
+	@action openModule = (m: "home" | "dashboard" | "records" | "mdr" | "pdr" | "cdr" | "mccod" | "mdn" | "pdn") => {
 		if (m === "home" || m === "dashboard") this.returnToDashboard = false;
 		this.activeModule = m;
-		if (m === "mdr" || m === "pdr" || m === "cdr" || m === "mccod") {
+		if (m === "mdr" || m === "pdr" || m === "cdr" || m === "mccod" || m === "mdn" || m === "pdn") {
 			this.activeFormId = m;
 		} else {
 			this.activeFormId = null;

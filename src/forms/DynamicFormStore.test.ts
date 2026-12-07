@@ -133,6 +133,7 @@ test("maternal Tracker submissions reuse nationality and omit unchecked TRUE_ONL
     expect(await dynamicFormStore.save({
       [CASE_NUMBER_DE]: "020/Test/2026/00001",
       [maternalPregnancyOutcome]: "EXAMPLE",
+      NEW_mdr_death_place_type: "HealthFacility",
       TKWaMxLDj7J: true,
       kHdz10PWtjp: false,
     })).toBe(true);
@@ -166,7 +167,12 @@ describe("optional ICD-11 certificate on a maternal review", () => {
     await dynamicFormStore.openForm(def);
     return mutate;
   };
-  const review = { [CASE_NUMBER_DE]: "020/Test/2026/00002", [maternalPregnancyOutcome]: "EXAMPLE" };
+  const review = {
+    [CASE_NUMBER_DE]: "020/Test/2026/00002",
+    [maternalPregnancyOutcome]: "EXAMPLE",
+    NEW_mdr_death_place_type: "HealthFacility",
+    iJqBq0kQtWO: 25,
+  };
 
   test("saves the review alone when the certificate section is empty", async () => {
     const mutate = await setup();
@@ -180,6 +186,13 @@ describe("optional ICD-11 certificate on a maternal review", () => {
     expect(await dynamicFormStore.save({ ...review, sfpqAeqKeyQ: "Haemorrhage" })).toBe(true);
     const stages = mutate.mock.calls.map(([call]: any) => call.data.events[0].programStage);
     expect(stages).toContain("aKclf7Yl1PE");
+    const certEvent = mutate.mock.calls
+      .map(([call]: any) => call.data.events[0])
+      .find((ev: any) => ev.programStage === "aKclf7Yl1PE");
+    const expectedYear = new Date().getFullYear() - 25;
+    expect(certEvent.dataValues).toContainEqual({ dataElement: "e96GB4CXyd3", value: "Female" });
+    expect(certEvent.dataValues).toContainEqual({ dataElement: "RbrUuKFSqkZ", value: `${expectedYear}-01-01` });
+    expect(certEvent.dataValues).toContainEqual({ dataElement: "xNCSFrgdUgi", value: "HealthFacility" });
   });
 
   test("keeps the saved review and explains when only the certificate is rejected", async () => {

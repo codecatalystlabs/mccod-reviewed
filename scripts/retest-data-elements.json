@@ -819,5 +819,32 @@
   "valueType": "DATE",
   "stage": "CGz50G2MY16",
   "uid": "upTJj6f9v1O"
+ },
+ {
+  "form": "pdr",
+  "placeholder": "NEW_pdr_neonatal_stay_days",
+  "paperItem": "3.8.1.1.2",
+  "name": "017-PDR-Time spent in facility before death (days)",
+  "valueType": "INTEGER_ZERO_OR_POSITIVE",
+  "stage": "CGz50G2MY16",
+  "uid": "mJjM96u9hW3"
+ },
+ {
+  "form": "pdr",
+  "placeholder": "NEW_pdr_neonatal_stay_hours",
+  "paperItem": "3.8.1.1.2",
+  "name": "017-PDR-Time spent in facility before death (hours)",
+  "valueType": "INTEGER_ZERO_OR_POSITIVE",
+  "stage": "CGz50G2MY16",
+  "uid": "mduJlIC5NqL"
+ },
+ {
+  "form": "pdr",
+  "placeholder": "NEW_pdr_neonatal_stay_minutes",
+  "paperItem": "3.8.1.1.2",
+  "name": "017-PDR-Time spent in facility before death (minutes)",
+  "valueType": "INTEGER_ZERO_OR_POSITIVE",
+  "stage": "CGz50G2MY16",
+  "uid": "mZvTgncGMQ4"
  }
 ]

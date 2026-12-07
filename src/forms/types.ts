@@ -19,6 +19,10 @@ export interface FormField {
   readOnly?: boolean;
   /** Coded field that accepts several options — a multi-select of checkboxes. */
   multi?: boolean;
+  /** Allowed range of a number box. Numbers outside it cannot be typed. */
+  min?: number;
+  max?: number;
+  required?: boolean;
   /** Explicit large-screen column span (1–24) overriding the default sizing. */
   col?: number;
   /**
@@ -140,7 +144,7 @@ export interface FormDefinition {
   isMccod?: boolean;
 }
 
-export type FormId = "mdr" | "pdr" | "cdr" | "mccod";
+export type FormId = "mdr" | "pdr" | "cdr" | "mccod" | "mdn" | "pdn";
 
 /** "records" opens the legacy MCCOD case list + analytics flow. */
 export type FormModule = "home" | "dashboard" | "records" | FormId;

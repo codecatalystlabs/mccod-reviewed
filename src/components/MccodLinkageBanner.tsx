@@ -112,10 +112,10 @@ export const MccodLinkageBanner: React.FC<MccodLinkageBannerProps> = observer(
         <WarningFilled className="mccod-linkage-icon mccod-linkage-icon--warn" />
         <div className="mccod-linkage-content">
           <span className="mccod-linkage-title">
-            No ICD-11 Medical Certificate found for this case
+            No ICD-11 Medical Certificate yet for this case
           </span>
           <span className="mccod-linkage-cause">
-            The ICD-11 certificate will be created automatically when this form is saved.
+            You can save this review now. The certificate is only saved once the certified cause of death section is filled.
           </span>
         </div>
       </div>

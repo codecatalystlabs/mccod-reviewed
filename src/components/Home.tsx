@@ -117,6 +117,20 @@ export const Home = observer(() => {
           onOpen={() => open("cdr")}
         />
         <Tile
+          title={formDefinitions.mdn.title}
+          subtitle={formDefinitions.mdn.subtitle}
+          color={formDefinitions.mdn.color}
+          icon={formDefinitions.mdn.icon}
+          onOpen={() => open("mdn")}
+        />
+        <Tile
+          title={formDefinitions.pdn.title}
+          subtitle={formDefinitions.pdn.subtitle}
+          color={formDefinitions.pdn.color}
+          icon={formDefinitions.pdn.icon}
+          onOpen={() => open("pdn")}
+        />
+        <Tile
           title="Simple Analytics"
           subtitle="Live counts, trends and records that need action for the areas you can see"
           color="linear-gradient(135deg, #0f766e 0%, #134e4a 100%)"

@@ -71,7 +71,7 @@ const PDR_NEWBORN_FIELDS = [
   ...PDR_APGAR_SCORES, "Yis06rsFWQz",
   "x7k2caL4psq",
   ...PDR_RESUS_DONE, ...PDR_RESUS_BY, ...PDR_MEDICATIONS,
-  "NEW_pdr_neonatal_admission_time",
+  "NEW_pdr_neonatal_admission_time", "NEW_pdr_neonatal_stay_days", "NEW_pdr_neonatal_stay_hours", "NEW_pdr_neonatal_stay_minutes",
   "qaJDxXfEWPv", "Rqn5P8xXXqp", "WlknV4Af2se", "cbCv995TsyQ",
   "OeL1eJ2tGsN", "prGljHyx851", "XoWWbJlnMsi", "T609w4wbcim",
   "YV5WasxuoTN", "M5zzpq6O4xU", "Hq66gDflc5k", "vnKvRqyjngA", "XZRrIoCTb3P",
@@ -118,6 +118,10 @@ export const MDR_ADMISSION = "c5kDr80smH8";
 export const MDR_DEATH = "WzauwhVOwM0";
 /** Duration of stay: days, hours, minutes. Calculated from admission and death. */
 export const MDR_STAY = ["IH7NTNcSZYk", "ww21ycTPDb6", "BJXbwUs4tGF"];
+/** 3.8.1.1 / 3.8.1.1.2 neonatal admission and the time spent before death (days, hours, minutes). */
+export const PDR_ADMISSION = "NEW_pdr_neonatal_admission_time";
+export const PDR_DEATH = "Dq9aH0aZ2wb";
+export const PDR_STAY = ["NEW_pdr_neonatal_stay_days", "NEW_pdr_neonatal_stay_hours", "NEW_pdr_neonatal_stay_minutes"];
 const MDR_CAUSES_SECTION = /^SECTION 8a/i;
 
 /** 8b certified-cause chain, same data elements in every form that has it. */
@@ -719,6 +723,11 @@ const baseSkipEffects = (
   if (formId === "pdr" && "Yis06rsFWQz" in changed && isTruthyCheckbox(values.Yis06rsFWQz)) {
     for (const de of PDR_APGAR_SCORES) patch[de] = undefined;
   }
+  if (formId === "pdr" && (PDR_ADMISSION in changed || PDR_DEATH in changed)) {
+    // Time in the facility follows the admission and death date and time.
+    const stay = stayDuration(values[PDR_ADMISSION], values[PDR_DEATH]);
+    PDR_STAY.forEach((de, i) => { patch[de] = stay ? stay[i] : undefined; });
+  }
   if (formId === "mdr") {
     for (const choices of deliveryChoices) {
       const selected = choices.find((de) => de in changed && isYes(values, de, meta));
@@ -925,6 +934,9 @@ export const computeSkipState = (
   }
 
   if (formId === "pdr") {
+    // 3.8.1.1.2 is calculated from admission and death, so it is locked.
+    for (const de of PDR_STAY) state.disabledFields.add(de);
+    state.hints[PDR_STAY[0]] = "Calculated from admission and death.";
     if (!isYes(values, perinatalAncAttended, meta)) {
       for (const de of PDR_ANC_FOLLOWUPS) state.hiddenFields.add(de);
     }
@@ -1011,6 +1023,13 @@ export const computeSkipState = (
 
   if (formId === "cdr") {
     applyCdrRules(values, def, state, childFieldsForDisplay(childFieldIds), meta);
+  }
+
+  if (formId === "pdn") {
+    const pdnType = optionLabel("gBhV2LXen0l", values.gBhV2LXen0l, meta);
+    if (/macerated/i.test(pdnType)) {
+      state.hiddenFields.add("lN4hzVULEdF");
+    }
   }
 
   return state;

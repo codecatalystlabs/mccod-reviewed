@@ -372,10 +372,16 @@
   line-height: 1.4;
 }
 
+/* Warnings (check a value) stay blue; errors (must be corrected) are red. */
 .dform-item .ant-form-item-explain {
   font-size: 12.5px;
   color: #1d4ed8;
   font-weight: 600;
+}
+
+.dform-item.ant-form-item-has-error .ant-form-item-explain,
+.dform-item.ant-form-item-has-error .ant-form-item-explain-error {
+  color: #cf1322;
 }
 
 .dform-item-locked .ant-form-item-label > label {
@@ -414,6 +420,25 @@
 .dform-wrap .ant-select-focused .ant-select-selector {
   border-color: #1d4ed8 !important;
   box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25) !important;
+}
+
+/* A value that must be corrected turns the field red, also while it has focus. */
+.dform-wrap .ant-form-item-has-error .ant-input,
+.dform-wrap .ant-form-item-has-error .ant-input-number,
+.dform-wrap .ant-form-item-has-error .ant-picker,
+.dform-wrap .ant-form-item-has-error .ant-select-selector,
+.dform-wrap .ant-form-item-has-error .ant-input:focus,
+.dform-wrap .ant-form-item-has-error .ant-input-number-focused,
+.dform-wrap .ant-form-item-has-error .ant-picker-focused,
+.dform-wrap .ant-form-item-has-error .ant-select-focused .ant-select-selector {
+  border-color: #cf1322 !important;
+  background: #fff1f0 !important;
+}
+
+.dform-wrap .ant-form-item-has-error .ant-input:focus,
+.dform-wrap .ant-form-item-has-error .ant-input-number-focused,
+.dform-wrap .ant-form-item-has-error .ant-picker-focused {
+  box-shadow: 0 0 0 3px rgba(207, 19, 34, 0.2) !important;
 }
 
 .dform-actions {
@@ -942,3 +967,6 @@
 .dform-inline-flag { color: #d4380d; font-size: 12px; margin-top: 2px; }
 .dform-unsaved-alert { margin-bottom: 12px; }
 .dform-unsaved-list { margin-top: 6px; font-size: 12px; opacity: 0.85; }
+
+.dform-clear-answer { margin-left: 12px; font-size: 12px; font-weight: 600; color: #1d4ed8; cursor: pointer; }
+.dform-clear-answer:hover { text-decoration: underline; }

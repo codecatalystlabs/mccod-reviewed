@@ -94,6 +94,10 @@ export const RETEST_DE_UIDS: Record<string, string> = {
   NEW_pdr_rec5_action: "sH6WAljuDzd",
   NEW_pdr_rec5_person: "Oq6o1PVVb9Z",
   NEW_pdr_rec5_date: "upTJj6f9v1O",
+  // 27 Nov 2026: 3.8.1.1.2 time spent in the facility before a neonatal death
+  NEW_pdr_neonatal_stay_days: "mJjM96u9hW3",
+  NEW_pdr_neonatal_stay_hours: "mduJlIC5NqL",
+  NEW_pdr_neonatal_stay_minutes: "mZvTgncGMQ4",
 };
 
 export const RETEST_DATA_ELEMENTS: PendingDataElement[] = [
@@ -182,4 +186,7 @@ export const RETEST_DATA_ELEMENTS: PendingDataElement[] = [
   { placeholder: "NEW_pdr_rec5_action", form: "pdr", paperItem: "8 row 5", name: "017-PDR-Recommendation 5 - Recommendation", valueType: "LONG_TEXT", inLayout: true },
   { placeholder: "NEW_pdr_rec5_person", form: "pdr", paperItem: "8 row 5", name: "017-PDR-Recommendation 5 - Responsible person", valueType: "TEXT", inLayout: true },
   { placeholder: "NEW_pdr_rec5_date", form: "pdr", paperItem: "8 row 5", name: "017-PDR-Recommendation 5 - Timeframe", valueType: "DATE", inLayout: true },
+  { placeholder: "NEW_pdr_neonatal_stay_days", form: "pdr", paperItem: "3.8.1.1.2", name: "017-PDR-Time spent in facility before death (days)", valueType: "INTEGER_ZERO_OR_POSITIVE", inLayout: true },
+  { placeholder: "NEW_pdr_neonatal_stay_hours", form: "pdr", paperItem: "3.8.1.1.2", name: "017-PDR-Time spent in facility before death (hours)", valueType: "INTEGER_ZERO_OR_POSITIVE", inLayout: true },
+  { placeholder: "NEW_pdr_neonatal_stay_minutes", form: "pdr", paperItem: "3.8.1.1.2", name: "017-PDR-Time spent in facility before death (minutes)", valueType: "INTEGER_ZERO_OR_POSITIVE", inLayout: true },
 ];

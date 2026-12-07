@@ -4,7 +4,7 @@ import { notification } from "antd";
 import { store as mainStore } from "../Store";
 import { FormDefinition } from "./types";
 import { answered, ChildFieldIds, childDateOfDeath, childDerivedValues, childFields, extendChildLayout, isPendingChildField, resolveChildFields, validateChildReview } from "./childReview";
-import { computeSkipState, isNo, isYes, MDR_ADMISSION, MDR_DEATH, MDR_STAY, maternalPregnancyOutcome, stayDuration } from "./skipLogic";
+import { computeSkipState, isNo, isYes, MDR_ADMISSION, MDR_DEATH, MDR_STAY, PDR_ADMISSION, PDR_DEATH, PDR_STAY, maternalPregnancyOutcome, stayDuration } from "./skipLogic";
 import {
   fromDhis2DeId,
   isMappedPendingDe,
@@ -13,9 +13,12 @@ import {
   toDhis2DeId,
 } from "./pendingDataElements";
 import { mustCorrectFlags, validateReviewForm } from "./reviewValidation";
+import { perinatalDorisPerson } from "./dorisPerson";
+import { valuesFromEvent } from "./recordSearch";
+import { CASE_NUMBER_DE, MCCOD_PROGRAM, MCCOD_STAGE } from "./registry";
 import { resolveEventAttributeOptionCombo } from "./trackerCategory";
 import { assertTrackerImport, notifyTrackerFailure, showSaveFailure } from "./trackerErrors";
-import { certificateFilled, certificateGaps } from "./certificate";
+import { certificateFilled, certificateGaps, estimatedBirthDateFromAge } from "./certificate";
 
 export const MATERNAL_TO_MCCOD_MAP: Record<string, string> = {
   "CupbOInqvJI": "MOstDqSY0gO", // National ID
@@ -33,6 +36,7 @@ export const MATERNAL_TO_MCCOD_MAP: Record<string, string> = {
   "uFoaTRJ16Ch": "gNM2Yhypydx", // Manner of Death - Accident
   "K4FUK590rIU": "KsGOxFyzIs1", // Manner of Death - Assault
   "AqXDMjrPUEE": "Z41di0TRjIu", // Place of Delivery
+  "NEW_mdr_death_place_type": "xNCSFrgdUgi", // 3.1 Where did the death occur? -> Place of Death
   "NEW_mdr_autopsy_requested": "jY3K6Bv4o9Q", // Autopsy Requested (Yes/No/Unknown)
 };
 
@@ -146,6 +150,11 @@ class DynamicFormStore {
   @observable loadingRecords = false;
   @observable recordLoadError = "";
   private recordRequest = 0;
+  /**
+   * The ICD-11 certificates at this facility, keyed by case number and by event id,
+   * so a review can be searched by the approval, name and place on its certificate.
+   */
+  @observable certificates: Record<string, Record<string, string>> = {};
   @observable maternalCaseNumbers: Set<string> = new Set();
   @observable perinatalCaseNumbers: Set<string> = new Set();
   @observable childCaseNumbers: Set<string> = new Set();
@@ -183,6 +192,7 @@ class DynamicFormStore {
   private clearRecordList() {
     this.recordRequest++;
     this.records = [];
+    this.certificates = {};
     this.loadingRecords = false;
     this.recordLoadError = "";
     this.maternalCaseNumbers = new Set();
@@ -300,10 +310,14 @@ class DynamicFormStore {
         const uid = toDhis2DeId(de.placeholder);
         if (uid !== de.placeholder && meta[uid]) {
           const live = meta[uid];
+          // A true/false element takes Yes/No as true/false: the fallback choice
+          // list ("Yes"/"No" text) would be rejected by DHIS2 as not a boolean.
           const options =
             live.options && live.options.length
               ? live.options
-              : fallback[de.placeholder]?.options;
+              : live.valueType === "BOOLEAN"
+                ? undefined
+                : fallback[de.placeholder]?.options;
           meta[uid] = { ...live, options };
           meta[de.placeholder] = { ...live, id: de.placeholder, options };
         }
@@ -602,6 +616,26 @@ class DynamicFormStore {
         this.records = events;
       });
 
+      // Reviews are searched by approval, name and place, which live on their certificate.
+      if (!def.isMccod) {
+        this.fetchTrackerEvents(
+          `/api/tracker/events?program=${MCCOD_PROGRAM}&programStage=${MCCOD_STAGE}` +
+          `&orgUnit=${orgUnit}&orgUnitMode=SELECTED&fields=event,dataValues[dataElement,value]&pageSize=500`
+        )
+          .then((certRes: any) => {
+            if (request !== this.recordRequest) return;
+            const byKey: Record<string, Record<string, string>> = {};
+            (certRes?.events || []).forEach((e: any) => {
+              const values = valuesFromEvent(e);
+              const caseNumber = (values[CASE_NUMBER_DE] || "").trim();
+              if (caseNumber) byKey[caseNumber] = values;
+              if (e.event) byKey[e.event] = values;
+            });
+            runInAction(() => (this.certificates = byKey));
+          })
+          .catch((err: any) => console.log("certificate lookup failed", err));
+      }
+
       if (def.isMccod) {
         // Fetch maternal, perinatal, and child case numbers at the same org unit to identify link types
         try {
@@ -769,6 +803,11 @@ class DynamicFormStore {
         showSaveFailure(`Failed to save ${def.title}`, "Select the outcome of pregnancy in Section 5.");
         return false;
       }
+    }
+    if (def.id === "pdr") {
+      // Time in the facility before death always follows admission and death.
+      const stay = stayDuration(values[PDR_ADMISSION], values[PDR_DEATH]);
+      PDR_STAY.forEach((de, i) => { values = { ...values, [de]: stay ? stay[i] : undefined }; });
     }
     if (def.id === "mdr" || def.id === "pdr") {
       const hidden = computeSkipState(def.id, def, values, this.meta).hiddenFields;
@@ -984,6 +1023,13 @@ class DynamicFormStore {
           if (val === undefined || val === null || val === "") {
             const sourceDe = MCCOD_TO_SOURCE_MAP[mccodDe];
             if (sourceDe) val = values[sourceDe];
+          }
+          if (def.id === "mdr") {
+            if (mccodDe === "e96GB4CXyd3") {
+              val = "Female";
+            } else if (mccodDe === "RbrUuKFSqkZ" && (val === undefined || val === null || val === "")) {
+              val = estimatedBirthDateFromAge(values["iJqBq0kQtWO"]);
+            }
           }
 
           if (val !== undefined && val !== null && val !== "") {
@@ -1231,6 +1277,17 @@ class DynamicFormStore {
           ? "2"
           : "9",
       };
+      if (this.activeForm?.id === "pdr") {
+        // The deceased is the baby, not a pregnant woman.
+        Object.assign(payload, perinatalDorisPerson({
+          sexName: this.optionName("ZBvxrMFv9aW", values.ZBvxrMFv9aW),
+          delivery: values.RpkIvgOOZJt,
+          death: values.Dq9aH0aZ2wb,
+          ageMinutes: values.rjoVXlCWLYM,
+          ageHours: values.rDI0uhcVLAk,
+          ageDays: values.quKRjZzkSRA,
+        }));
+      }
 
       if (
         !payload.causeOfDeathCodeA &&

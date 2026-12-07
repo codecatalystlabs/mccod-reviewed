@@ -36,10 +36,27 @@ import { useStore } from "../Context";
 import { isTicked, matchOptionCode } from "../forms/legacyValues";
 import { dynamicFormStore, MATERNAL_TO_MCCOD_MAP, CDR_TO_MCCOD_MAP, PERINATAL_TO_MCCOD_MAP } from "../forms/DynamicFormStore";
 import { getFormDefinition, CASE_NUMBER_DE } from "../forms/registry";
+import {
+  APPROVAL_OPTIONS,
+  ApprovalFilter,
+  PLACE_DES,
+  SEARCH_FIELDS,
+  SearchField,
+  SearchState,
+  approvalOf,
+  buildSearchIndex,
+  certificateIdOf,
+  emptySearch,
+  matchesApproval,
+  matchesIndex,
+  searchIsActive,
+  valuesFromEvent,
+} from "../forms/recordSearch";
 import { answered, childDateOfDeath, childDerivedValues, childFieldsForDisplay, extendChildLayout, formatFacilityStay, isChildReviewOverdue, isPendingChildField } from "../forms/childReview";
 import { FormField, FormGroup, ListColumn } from "../forms/types";
 import { confirmFlags, flagsByField, mustCorrectFlags, validateReviewForm } from "../forms/reviewValidation";
 import { isMappedPendingDe, toDhis2DeId } from "../forms/pendingDataElements";
+import { perinatalDorisPerson } from "../forms/dorisPerson";
 import {
   applySkipEffects,
   computeSkipState,
@@ -49,6 +66,9 @@ import {
   MDR_ADMISSION,
   MDR_DEATH,
   MDR_STAY,
+  PDR_ADMISSION,
+  PDR_DEATH,
+  PDR_STAY,
   stayDuration,
 } from "../forms/skipLogic";
 import { LoadingOutlined, InfoCircleOutlined } from "@ant-design/icons";
@@ -116,6 +136,41 @@ const subcountyChoices = (data: any) => {
       });
   }
   return units.map((u) => ({ code: u.displayName, name: u.displayName }));
+};
+
+/**
+ * Yes / No (or any short choice) radios that can be cleared again: clicking the
+ * chosen answer, or "Clear", removes it, so a wrong answer can be taken back.
+ */
+const ClearableRadios = ({
+  options,
+  disabled,
+  value,
+  onChange,
+  ...rest
+}: {
+  options: { code: string; name: string }[];
+  disabled?: boolean;
+  value?: any;
+  onChange?: (value: any) => void;
+  [key: string]: any;
+}) => {
+  const chosen = value !== undefined && value !== null && value !== "";
+  const clear = () => onChange?.(null);
+  return (
+    <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", width: "100%" }}>
+      <Radio.Group {...rest} value={value} onChange={onChange} disabled={disabled}>
+        {options.map((o) => (
+          <Radio key={o.code} value={o.code} onClick={() => { if (!disabled && String(value) === o.code) clear(); }}>
+            {o.name}
+          </Radio>
+        ))}
+      </Radio.Group>
+      {chosen && !disabled && (
+        <a role="button" className="dform-clear-answer" onClick={clear}>Clear</a>
+      )}
+    </div>
+  );
 };
 
 /** Renders a single field's widget based on runtime DHIS2 metadata. */
@@ -248,15 +303,7 @@ export const FieldWidget = observer(
         });
 
       if (isYesNoOptions && !field.multi) {
-        return (
-          <Radio.Group {...rest} disabled={disabled} style={{ width: "100%" }}>
-            {options.map((o) => (
-              <Radio key={o.code} value={o.code}>
-                {o.name}
-              </Radio>
-            ))}
-          </Radio.Group>
-        );
+        return <ClearableRadios {...rest} options={options} disabled={disabled} />;
       }
 
       return (
@@ -284,10 +331,11 @@ export const FieldWidget = observer(
     const vt = meta?.valueType;
     if (vt === "BOOLEAN") {
       return (
-        <Radio.Group {...rest} disabled={disabled} style={{ width: "100%" }}>
-          <Radio value="true">Yes</Radio>
-          <Radio value="false">No</Radio>
-        </Radio.Group>
+        <ClearableRadios
+          {...rest}
+          disabled={disabled}
+          options={[{ code: "true", name: "Yes" }, { code: "false", name: "No" }]}
+        />
       );
     }
     if (vt === "TRUE_ONLY") {
@@ -350,6 +398,17 @@ export const FieldWidget = observer(
       if (vt === "UNIT_INTERVAL") {
         num.max = 1;
         num.step = 0.1;
+      }
+      if (field.min != null) num.min = field.min;
+      if (field.max != null) {
+        // A number above the limit is refused while typing (the last digit is dropped).
+        const max = field.max;
+        num.max = max;
+        num.parser = (text: string) => {
+          const digits = String(text ?? "").replace(/\D/g, "");
+          if (!digits) return "";
+          return Number(digits) > max ? digits.slice(0, -1) : digits;
+        };
       }
       return <InputNumber {...rest} {...num} />;
     }
@@ -469,7 +528,8 @@ const RecordList = observer(({ def, onNew, onView, onEdit }: RecordListProps) =>
   const store = useStore();
   const rows = dynamicFormStore.records;
   const canAdd = isFormContextReady(store);
-  const [searchText, setSearchText] = useState("");
+  const [search, setSearch] = useState<SearchState>(emptySearch);
+  const certificates = dynamicFormStore.certificates;
   const overdueReviews = def.id === "cdr"
     ? new Set(rows.filter((record) => isChildReviewOverdue(
         record.status,
@@ -478,21 +538,105 @@ const RecordList = observer(({ def, onNew, onView, onEdit }: RecordListProps) =>
     : new Set();
 
   const filteredRows = useMemo(() => {
-    if (!searchText.trim()) return rows;
+    if (!searchIsActive(search)) return rows;
     return rows.filter((r: any) => {
-      const caseNum = dynamicFormStore.recordValue(r, CASE_NUMBER_DE) || "";
-      return caseNum.toLowerCase().includes(searchText.toLowerCase().trim());
+      const values = valuesFromEvent(r);
+      PLACE_DES.forEach((de) => {
+        const shown = displayValueByDe(de, r);
+        if (shown && shown !== values[de]) values[de] = `${values[de] || ""} ${shown}`;
+      });
+      // A review's certificate is found by its case number, or by the certificate id it links to.
+      const certificate =
+        def.id === "mccod"
+          ? null
+          : certificates[(values[CASE_NUMBER_DE] || "").trim()] || certificates[certificateIdOf(values)] || null;
+      const index = buildSearchIndex(def.id, values, certificate);
+      return (
+        matchesApproval(approvalOf(def.id, values, certificate), search.approval) &&
+        matchesIndex(index, search.field, search.text, approvalOf(def.id, values, certificate))
+      );
     });
-  }, [rows, searchText]);
+  }, [rows, search, certificates, def.id]);
 
   // Configurable columns from the form definition; fall back to a sensible
   // default derived from case/name/nin/date/status when none are configured.
-  const configured =
-    def.listColumns && def.listColumns.length
-      ? def.listColumns
-      : defaultListColumns(def);
+  const configured = useMemo(
+    () =>
+      def.listColumns && def.listColumns.length
+        ? def.listColumns
+        : defaultListColumns(def),
+    [def]
+  );
 
-  const columns: any[] = configured.map((col) => ({
+  // All selectable columns: default list columns + every other field in the form's layout.
+  const allColumnDefs: ListColumn[] = useMemo(() => {
+    const seenDe = new Set(configured.map((c) => c.de).filter(Boolean) as string[]);
+    const extras: ListColumn[] = [];
+    for (const section of def.layout) {
+      for (const group of section.groups) {
+        for (const f of group.fields) {
+          if (!f.de || seenDe.has(f.de)) continue;
+          seenDe.add(f.de);
+          extras.push({ key: `de_${f.de}`, title: f.label, de: f.de });
+        }
+      }
+    }
+    return [...configured, ...extras];
+  }, [configured, def.layout]);
+
+  const defaultKeys = useMemo(() => configured.map((c) => c.key), [configured]);
+  const storageKey = `mccod_list_cols_${def.id}`;
+  const [visibleKeys, setVisibleKeys] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || "null");
+      if (Array.isArray(saved) && saved.length) return saved;
+    } catch (_) {
+      /* ignore */
+    }
+    return defaultKeys;
+  });
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || "null");
+      if (Array.isArray(saved) && saved.length) {
+        setVisibleKeys(saved);
+        return;
+      }
+    } catch (_) {
+      /* ignore */
+    }
+    setVisibleKeys(defaultKeys);
+  }, [storageKey, defaultKeys]);
+
+  const toggleColumn = (key: string, checked: boolean) => {
+    setVisibleKeys((prev) => {
+      const next = checked ? [...prev, key] : prev.filter((k) => k !== key);
+      if (!next.length) return prev; // keep at least one column visible
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(next));
+      } catch (_) {
+        /* ignore */
+      }
+      return next;
+    });
+  };
+
+  const resetColumns = () => {
+    setVisibleKeys(defaultKeys);
+    try {
+      localStorage.removeItem(storageKey);
+    } catch (_) {
+      /* ignore */
+    }
+  };
+
+  const activeColumns = useMemo(
+    () => allColumnDefs.filter((c) => visibleKeys.includes(c.key)),
+    [allColumnDefs, visibleKeys]
+  );
+
+  const columns: any[] = activeColumns.map((col) => ({
     title: col.title,
     key: col.key,
     align: col.align,
@@ -595,13 +739,64 @@ const RecordList = observer(({ def, onNew, onView, onEdit }: RecordListProps) =>
         </span>
         <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
           {store.selectedOrgUnit && rows.length > 0 && (
-            <Input.Search
-              placeholder="Search case number..."
-              allowClear
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              style={{ width: 280 }}
-            />
+            <Space size={8} className="dform-search" style={{ flexWrap: "wrap" }}>
+              <Select
+                value={search.field}
+                onChange={(field: SearchField) => setSearch({ ...search, field })}
+                style={{ width: 190 }}
+                aria-label="Search in"
+              >
+                {SEARCH_FIELDS.map((f) => (
+                  <Select.Option key={f.value} value={f.value}>{f.label}</Select.Option>
+                ))}
+              </Select>
+              <Input.Search
+                placeholder={search.field === "dob" ? "e.g. 20/11/2026" : "Search..."}
+                allowClear
+                value={search.text}
+                onChange={(e) => setSearch({ ...search, text: e.target.value })}
+                style={{ width: 220 }}
+              />
+              <Select
+                value={search.approval}
+                onChange={(approval: ApprovalFilter) => setSearch({ ...search, approval })}
+                style={{ width: 150 }}
+                aria-label="Approval"
+              >
+                {APPROVAL_OPTIONS.map((o) => (
+                  <Select.Option key={o.value} value={o.value}>{o.label}</Select.Option>
+                ))}
+              </Select>
+            </Space>
+          )}
+          {store.selectedOrgUnit && (
+            <Popover
+              trigger="click"
+              placement="bottomRight"
+              title={
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                  <span>Visible columns</span>
+                  <Button type="link" size="small" onClick={resetColumns} style={{ padding: 0 }}>
+                    Reset default
+                  </Button>
+                </div>
+              }
+              content={
+                <div style={{ maxHeight: 320, overflowY: "auto", width: 260, display: "flex", flexDirection: "column", gap: 6 }}>
+                  {allColumnDefs.map((col) => (
+                    <Checkbox
+                      key={col.key}
+                      checked={visibleKeys.includes(col.key)}
+                      onChange={(e) => toggleColumn(col.key, e.target.checked)}
+                    >
+                      {col.title}
+                    </Checkbox>
+                  ))}
+                </div>
+              }
+            >
+              <Button>Columns ({activeColumns.length})</Button>
+            </Popover>
           )}
           <Button type="primary" onClick={onNew} disabled={!canAdd}>
             + New {def.title}
@@ -629,7 +824,7 @@ const RecordList = observer(({ def, onNew, onView, onEdit }: RecordListProps) =>
             description={
               dynamicFormStore.recordLoadError || (store.selectedOrgUnit
                 ? rows.length > 0
-                  ? "No matching case numbers found."
+                  ? "No records match this search."
                   : "No records yet — create the first one."
                 : "No facility selected.")
             }
@@ -851,15 +1046,28 @@ export const DynamicForm = observer(() => {
 
   useEffect(() => {
     if (!baseDef) return;
+    let cancelled = false;
     hydratedForm.current = null;
     perinatalDraftKey.current = null;
     setCurrentStep(0);
     setSavedOnce(false);
-    setMode("list");
+    if (!dynamicFormStore.pendingEditEvent) setMode("list");
     (async () => {
       await dynamicFormStore.openForm(baseDef);
+      if (cancelled) return;
+      if (dynamicFormStore.pendingEditEvent) {
+        const evt = dynamicFormStore.pendingEditEvent;
+        runInAction(() => {
+          dynamicFormStore.pendingEditEvent = null;
+        });
+        openEdit(evt);
+      }
       await dynamicFormStore.loadRecords(baseDef);
     })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseDef]);
 
   // MCCOD residence drop-downs. Options come from the organisation-unit
@@ -1141,6 +1349,10 @@ export const DynamicForm = observer(() => {
       const stay = stayDuration(out[MDR_ADMISSION], out[MDR_DEATH]);
       if (stay) MDR_STAY.forEach((de, i) => { out[de] = stay[i]; });
     }
+    if (def?.id === "pdr") {
+      const stay = stayDuration(out[PDR_ADMISSION], out[PDR_DEATH]);
+      if (stay) PDR_STAY.forEach((de, i) => { out[de] = stay[i]; });
+    }
     return def?.id === "cdr" ? { ...out, ...childDerivedValues(out, childFieldIds) } : out;
   };
 
@@ -1210,7 +1422,12 @@ export const DynamicForm = observer(() => {
   };
 
   useEffect(() => {
-    if (dynamicFormStore.pendingEditEvent && def) {
+    if (
+      dynamicFormStore.pendingEditEvent &&
+      def &&
+      !dynamicFormStore.loadingMeta &&
+      dynamicFormStore.activeForm?.id === def.id
+    ) {
       const evt = dynamicFormStore.pendingEditEvent;
       runInAction(() => {
         dynamicFormStore.pendingEditEvent = null;
@@ -1218,7 +1435,7 @@ export const DynamicForm = observer(() => {
       openEdit(evt);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store.activeFormId, def]);
+  }, [store.activeFormId, def, dynamicFormStore.loadingMeta, dynamicFormStore.pendingEditEvent]);
 
   useEffect(() => {
     setDorisReport(dynamicFormStore.dorisReport || "");
@@ -1429,6 +1646,18 @@ export const DynamicForm = observer(() => {
         maternalDeathPregnancyContribute: "9", 
         timeFromPregnancy: "9",
     };
+    if (def.id === "pdr") {
+      // The deceased is the baby, not a pregnant woman.
+      const sexCode = form.getFieldValue("ZBvxrMFv9aW");
+      Object.assign(payload, perinatalDorisPerson({
+        sexName: dynamicFormStore.meta["ZBvxrMFv9aW"]?.options?.find((o) => o.code === sexCode)?.name ?? String(sexCode ?? ""),
+        delivery: form.getFieldValue("RpkIvgOOZJt"),
+        death: form.getFieldValue("Dq9aH0aZ2wb"),
+        ageMinutes: form.getFieldValue("rjoVXlCWLYM"),
+        ageHours: form.getFieldValue("rDI0uhcVLAk"),
+        ageDays: form.getFieldValue("quKRjZzkSRA"),
+      }));
+    }
 
     if (!payload.causeOfDeathCodeA && !payload.causeOfDeathCodeB && !payload.causeOfDeathCodeC && !payload.causeOfDeathCodeD) {
       notification.warning({ message: "Enter at least one ICD-11 coded cause of death first." });
@@ -1785,6 +2014,7 @@ export const DynamicForm = observer(() => {
                   <Form.Item
                     name={field.de}
                     label={field.label}
+                    required={field.required}
                     valuePropName={valuePropName(field)}
                     validateStatus={flag ? (flag.type === "mustCorrect" ? "error" : "warning") : undefined}
                     help={flag ? flag.message : fieldHint}

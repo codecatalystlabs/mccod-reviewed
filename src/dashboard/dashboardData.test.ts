@@ -3,6 +3,7 @@ import { CASE_NUMBER_DE, LINKED_DE } from "../forms/registry";
 import {
   DashRecord,
   OuRef,
+  attachSearch,
   breakdownByChild,
   computeKpis,
   filterRecords,
@@ -112,6 +113,57 @@ describe("dashboard hierarchy", () => {
       ["REG"]
     );
     expect(path.map((p) => p.id)).toEqual(["REG", "D1", "F1"]);
+  });
+});
+
+describe("dashboard search", () => {
+  const all = ["mdr", "pdr", "cdr", "mccod"] as any;
+  const base = { forms: all, status: "all" as const, search: "" };
+  const certificate = rec(
+    "mccod",
+    ev("cert1", "F1", "2026-03-05T00:00:00.000", "COMPLETED", {
+      [CASE_NUMBER_DE]: "020/UG/2026/1",
+      ZYKmQ9GPOaF: "Nakato Jane",
+      FGagV1Utrdh: "IP-100",
+      MOstDqSY0gO: "CF9001234567AB",
+      RbrUuKFSqkZ: "1995-06-02",
+      xNCSFrgdUgi: "Health Facility",
+      twVlVWM3ffz: "Approved by Dr Okello",
+    }),
+    [NAT, D1, F1]
+  );
+  const unapprovedCertificate = rec(
+    "mccod",
+    ev("cert2", "F1", "2026-03-06T00:00:00.000", "COMPLETED", { [CASE_NUMBER_DE]: "020/UG/2026/2", twVlVWM3ffz: "Not Approved" }),
+    [NAT, D1, F1]
+  );
+  const review = rec(
+    "mdr",
+    ev("rev1", "F1", "2026-03-04T00:00:00.000", "COMPLETED", { [CASE_NUMBER_DE]: "020/UG/2026/1", BRtcz4HV7Ak: "IP-100" }),
+    [NAT, D1, F1]
+  );
+  const lonely = rec("mdr", ev("rev2", "F1", "2026-03-04T00:00:00.000", "COMPLETED", { [CASE_NUMBER_DE]: "020/UG/2026/9" }), [NAT, D1, F1]);
+  const records = attachSearch([certificate, unapprovedCertificate, review, lonely]);
+  const ids = (found: DashRecord[]) => found.map((r) => r.id).sort();
+
+  it("finds a record by each detail, on its own and through its certificate", () => {
+    expect(ids(filterRecords(records, { ...base, searchField: "ip", search: "ip-100" }, null))).toEqual(["cert1", "rev1"]);
+    expect(ids(filterRecords(records, { ...base, searchField: "name", search: "nakato" }, null))).toEqual(["cert1", "rev1"]);
+    expect(ids(filterRecords(records, { ...base, searchField: "nin", search: "cf9001" }, null))).toEqual(["cert1", "rev1"]);
+    expect(ids(filterRecords(records, { ...base, searchField: "dob", search: "02/06/1995" }, null))).toEqual(["cert1", "rev1"]);
+    expect(ids(filterRecords(records, { ...base, searchField: "place", search: "health facility" }, null))).toEqual(["cert1", "rev1"]);
+    expect(ids(filterRecords(records, { ...base, searchField: "case", search: "2026/9" }, null))).toEqual(["rev2"]);
+  });
+
+  it("any-field search still finds case numbers and area names", () => {
+    expect(ids(filterRecords(records, { ...base, search: "2026/2" }, null))).toEqual(["cert2"]);
+    expect(filterRecords(records, { ...base, search: "abim" }, null)).toHaveLength(4);
+  });
+
+  it("filters by approval, using the certificate for a review", () => {
+    expect(ids(filterRecords(records, { ...base, approval: "approved" }, null))).toEqual(["cert1", "rev1"]);
+    expect(ids(filterRecords(records, { ...base, approval: "notApproved" }, null))).toEqual(["cert2", "rev2"]);
+    expect(ids(filterRecords(records, { ...base, approval: "approved", searchField: "name", search: "nakato" }, null))).toEqual(["cert1", "rev1"]);
   });
 });
 

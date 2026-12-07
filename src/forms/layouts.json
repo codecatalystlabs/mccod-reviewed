@@ -306,15 +306,21 @@
      "fields": [
       {
        "de": "NEW_pdr_apgar_1",
-       "label": "3.7.1 Apgar score at 1 minute (0 to 10)"
+       "label": "3.7.1 Apgar score at 1 minute (0 to 10)",
+       "min": 0,
+       "max": 10
       },
       {
        "de": "NEW_pdr_apgar_5",
-       "label": "3.7.1 Apgar score at 5 minutes (0 to 10)"
+       "label": "3.7.1 Apgar score at 5 minutes (0 to 10)",
+       "min": 0,
+       "max": 10
       },
       {
        "de": "NEW_pdr_apgar_10",
-       "label": "3.7.1 Apgar score at 10 minutes (0 to 10)"
+       "label": "3.7.1 Apgar score at 10 minutes (0 to 10)",
+       "min": 0,
+       "max": 10
       },
       {
        "de": "Yis06rsFWQz",
@@ -507,7 +513,19 @@
       },
       {
        "de": "NEW_pdr_neonatal_admission_time",
-       "label": "3.8.1.1 If neonatal death, time of admission"
+       "label": "3.8.1.1 If neonatal death, date and time of admission"
+      },
+      {
+       "de": "NEW_pdr_neonatal_stay_days",
+       "label": "3.8.1.1.2 Time spent in facility before death (days)"
+      },
+      {
+       "de": "NEW_pdr_neonatal_stay_hours",
+       "label": "3.8.1.1.2 Time spent in facility before death (hours)"
+      },
+      {
+       "de": "NEW_pdr_neonatal_stay_minutes",
+       "label": "3.8.1.1.2 Time spent in facility before death (minutes)"
       }
      ]
     }
@@ -1066,7 +1084,8 @@
      "fields": [
       {
        "de": "NEW_mdr_death_place_type",
-       "label": "3.1 Where did the death occur?"
+       "label": "3.1 Where did the death occur?",
+       "required": true
       },
       {
        "de": "wmNrbtFpcdy",
@@ -3676,6 +3695,280 @@
       {
        "de": "twVlVWM3ffz",
        "label": "Approval"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "mdn": [
+  {
+   "title": "SECTION 1: DECEASED & NOTIFICATION DETAILS",
+   "groups": [
+    {
+     "label": null,
+     "fields": [
+      {
+       "de": "ZKBE8Xm9DJG",
+       "label": "Ministry of Health National Case Number"
+      },
+      {
+       "de": "HCbRydAAt1T",
+       "label": "Names of deceased",
+       "required": true
+      },
+      {
+       "de": "j9euMjl5QGc",
+       "label": "NIN"
+      },
+      {
+       "de": "YNXzLwM2R6p",
+       "label": "Inpatient Number",
+       "required": true
+      },
+      {
+       "de": "rXcIphzS2GV",
+       "label": "Age of deceased (yrs)",
+       "required": true
+      },
+      {
+       "de": "IBlMJxS9Qe7",
+       "label": "Next of kin"
+      },
+      {
+       "de": "WFSWhrHOUFl",
+       "label": "Village of residence (LC I)",
+       "required": true
+      },
+      {
+       "de": "xQoLDOeMANl",
+       "label": "Sub-county (LC III)",
+       "required": true
+      },
+      {
+       "de": "MwBfsz2pc0j",
+       "label": "District",
+       "required": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "SECTION 2: CLINICAL & DEATH DETAILS",
+   "groups": [
+    {
+     "label": null,
+     "fields": [
+      {
+       "de": "jhisgRfr13C",
+       "label": "Gestational Age (wks)"
+      },
+      {
+       "de": "r6tDKOx4iVL",
+       "label": "004-DN11. Admission date and time",
+       "required": true
+      },
+      {
+       "de": "qWAqTjmR6Dj",
+       "label": "004-DN13. Date and Time of Death",
+       "required": true
+      },
+      {
+       "de": "FvHDEzD1M0A",
+       "label": "004-DN14. Died",
+       "required": true
+      },
+      {
+       "de": "cdAirZ9dQKj",
+       "label": "004-DN15. Possible cause(s) of death",
+       "required": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "SECTION 3: FORM COMPLETION & DISPATCH",
+   "groups": [
+    {
+     "label": null,
+     "fields": [
+      {
+       "de": "v7mt2RBEWEq",
+       "label": "004-DN16. Form filled by"
+      },
+      {
+       "de": "HRWIjaS9i4M",
+       "label": "004-DN17. Filled by Telephone contact"
+      },
+      {
+       "de": "ZmbVtTXyG29",
+       "label": "004-DN18. Form Delivered/sent by (Name)"
+      },
+      {
+       "de": "jVfTrVzuRoP",
+       "label": "004-DN19. Delivered by Telephone contact"
+      },
+      {
+       "de": "YP7LbXgv1c8",
+       "label": "004-DN20. Form received by (Name)"
+      },
+      {
+       "de": "wc08DzejMce",
+       "label": "004-DN22. Form received by (Date)"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "pdn": [
+  {
+   "title": "SECTION 1: DECEASED & MOTHER DETAILS",
+   "groups": [
+    {
+     "label": null,
+     "fields": [
+      {
+       "de": "uSXwOjWCZs1",
+       "label": "National Case Number"
+      },
+      {
+       "de": "ARHfUa6Z9qs",
+       "label": "019-PD02. Names of deceased (if available/name of deceased's mother)",
+       "required": true
+      },
+      {
+       "de": "XYcqirdNu2m",
+       "label": "019-PD03. Inpatient Number (Mother/Baby)",
+       "required": true
+      },
+      {
+       "de": "WH6mqVqUyjY",
+       "label": "019-PD04. Inpatient Village of residence (LC I)",
+       "required": true
+      },
+      {
+       "de": "VRVt0LjRQvb",
+       "label": "019-PD05. Sub-county (LC III)",
+       "required": true
+      },
+      {
+       "de": "ro2ycn9f2UP",
+       "label": "019-PD06. District",
+       "required": true
+      },
+      {
+       "de": "yy6fkRMHXuv",
+       "label": "Next of kin"
+      },
+      {
+       "de": "Svg1CaephM3",
+       "label": "019-PD08. Tel contact of mother/NOK"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "SECTION 2: DELIVERY, STAY & DEATH DETAILS",
+   "groups": [
+    {
+     "label": null,
+     "fields": [
+      {
+       "de": "tVHwoNnaTmj",
+       "label": "019-PD09. Age of the deceased (Days)",
+       "required": true
+      },
+      {
+       "de": "LRRZJWsh5p0",
+       "label": "019-PD10. Age of the deceased (Hours)"
+      },
+      {
+       "de": "x8dzSqL6DfQ",
+       "label": "019-PD11. Weight of deceased (in grams)"
+      },
+      {
+       "de": "h9MKKyiH6Ar",
+       "label": "019-PD12. Gestational Age wks (At birth)"
+      },
+      {
+       "de": "f4iqSVSIif1",
+       "label": "019-PD13. Date and Time of delivery (Time in 24 hrs)",
+       "required": true
+      },
+      {
+       "de": "Gz95Yv0DaHm",
+       "label": "019-PD14. Duration of stay of the baby at facility before death (Days)"
+      },
+      {
+       "de": "oeaDOmhm0CS",
+       "label": "019-PD15. Duration of stay of the baby at facility before death (Hrs)"
+      },
+      {
+       "de": "LfoSGxsRASi",
+       "label": "019-PD16. Duration of stay of the baby at facility before death (Mins)"
+      },
+      {
+       "de": "gBhV2LXen0l",
+       "label": "019-PD18. Type of Perinatal Death"
+      },
+      {
+       "de": "lN4hzVULEdF",
+       "label": "019-PD17. Date of Death",
+       "required": true
+      },
+      {
+       "de": "ikWjwp2LnoN",
+       "label": "019-PD19. Possible cause(s) of death"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "SECTION 3: FORM COMPLETION & DISPATCH",
+   "groups": [
+    {
+     "label": null,
+     "fields": [
+      {
+       "de": "BMGZD6w3tid",
+       "label": "019-PD20. Date of filling form"
+      },
+      {
+       "de": "MTfPUIoVmKT",
+       "label": "019-PD21. Date of dispatching form"
+      },
+      {
+       "de": "m4RxzRUvdG2",
+       "label": "019-PD22. Delivered by (Name)"
+      },
+      {
+       "de": "UX4BsvcuDUS",
+       "label": "019-PD23. Tel Contact of Delivery Person"
+      },
+      {
+       "de": "yow1Falsvhe",
+       "label": "019-PD24. Date delivered"
+      },
+      {
+       "de": "HKsuTxhq0TP",
+       "label": "019-PD25. Received by (Name)"
+      },
+      {
+       "de": "x3RuFJLnC37",
+       "label": "019-PD26. Received on (Date)"
+      },
+      {
+       "de": "D0IBmvQLA2Q",
+       "label": "019-PD27. Death notified by (Name)"
+      },
+      {
+       "de": "wWZ4b4m281F",
+       "label": "019-PD28. Death notified by (Tel Contact)"
       }
      ]
     }

@@ -90,6 +90,10 @@ export const validateReviewForm = (
 
   // --- MCH020 ----------------------------------------------------------------
   if (formId === "mdr") {
+    if (!hasValue(values.NEW_mdr_death_place_type)) {
+      flag("NEW_mdr_death_place_type", "3.1 Where did the death occur? is required.", "mustCorrect");
+    }
+
     const age = num(values.iJqBq0kQtWO);
     if (age != null && (age < 10 || age > 70)) {
       flag("iJqBq0kQtWO", "Check age. Outside 10 to 70 years.", "confirm");
@@ -117,8 +121,8 @@ export const validateReviewForm = (
       flag("Hn09AcoW4Mk", "Blood pressure not possible.", "mustCorrect");
     }
     const temperature = num(values.c8hsSJy63ay);
-    if (temperature != null && (temperature < 30 || temperature > 43)) {
-      flag("c8hsSJy63ay", "Temperature must be 30 to 43 °C.", "mustCorrect");
+    if (temperature != null && (temperature < 34 || temperature > 42)) {
+      flag("c8hsSJy63ay", "Temperature must be 34 to 42 °C.", "mustCorrect");
     }
 
     const visits = num(values.hZlRNVrmS1y);
@@ -161,6 +165,13 @@ export const validateReviewForm = (
     const death = asMoment(values.Dq9aH0aZ2wb);
     if (delivery && death && death.isBefore(delivery, "minute")) {
       flag("Dq9aH0aZ2wb", "Death cannot be before delivery.", "mustCorrect");
+    }
+
+    const admitted = asMoment(values.NEW_pdr_neonatal_admission_time);
+    if (admitted && delivery && admitted.isBefore(delivery, "minute")) {
+      flag("NEW_pdr_neonatal_admission_time", "Admission cannot be before delivery.", "mustCorrect");
+    } else if (admitted && death && death.isBefore(admitted, "minute")) {
+      flag("Dq9aH0aZ2wb", "Death cannot be before admission.", "mustCorrect");
     }
 
     const deathType = optionLabel("TiPl1iLI30H", values.TiPl1iLI30H, meta);

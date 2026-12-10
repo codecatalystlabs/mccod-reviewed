@@ -116,9 +116,21 @@ describe("MCH017 skip logic", () => {
     expect(hidden(pdr, { LjrdbcFRI1d: "Health Facility", aLvTannWmvI: "Yes" }).has("o69aE6o8LfO")).toBe(false);
   });
 
-  test("medication items open when medication is given", () => {
-    expect(hidden(pdr, { x7k2caL4psq: "true" }).has("NEW_pdr_med_adrenaline")).toBe(true);
-    expect(hidden(pdr, { x7k2caL4psq: "true", CprvAYJIWNv: true }).has("NEW_pdr_med_adrenaline")).toBe(false);
+  test("resuscitation steps show only when resuscitation was done", () => {
+    expect(hidden(pdr, { x7k2caL4psq: "false" }).has("x7fsCQzTP4G")).toBe(true);
+    expect(hidden(pdr, { x7k2caL4psq: "true" }).has("x7fsCQzTP4G")).toBe(false);
+    expect(hidden(pdr, { x7k2caL4psq: "true" }).has("mkQMb4ANZ1C")).toBe(false);
+    expect(hidden(pdr, {}).has("NEW_pdr_med_adrenaline")).toBe(false);
+    expect(hidden(pdr, {}).has("IELb95GgJhj")).toBe(false);
+    expect(hidden(pdr, {}).has("QP3u2BU4E9p")).toBe(true);
+  });
+
+  test("baby age outside the allowed range is rejected", () => {
+    expect(messages("pdr", { quKRjZzkSRA: 28 })).toEqual([]);
+    expect(messages("pdr", { quKRjZzkSRA: 0, rDI0uhcVLAk: 23, rjoVXlCWLYM: 59 })).toEqual([]);
+    expect(messages("pdr", { quKRjZzkSRA: 29 })).toContain("A perinatal or neonatal death must be within 28 days of birth.");
+    expect(messages("pdr", { rDI0uhcVLAk: 24 })).toContain("Hours must be 0 to 23.");
+    expect(messages("pdr", { rjoVXlCWLYM: 60 })).toContain("Minutes must be 0 to 59.");
   });
 
   test("Unknown cause blanks text causes and unticks the rest", () => {

@@ -13,6 +13,7 @@ import LanguageConfigPage from "./components/LanguageConfigPage";
 import ApiConfigPage from "./components/ApiConfigPage";
 import { Home } from "./components/Home";
 import { Dashboard } from "./dashboard/Dashboard";
+import { DataCleaningPage } from "./dashboard/DataCleaningPage";
 import { DynamicForm } from "./components/DynamicForm";
 
 export const App = observer(() => {
@@ -134,6 +135,8 @@ export const App = observer(() => {
         <Home />
       ) : store.activeModule === "dashboard" ? (
         <Dashboard />
+      ) : store.activeModule === "cleaning" ? (
+        <DataCleaningPage />
       ) : store.activeModule === "mdr" ||
         store.activeModule === "pdr" ||
         store.activeModule === "cdr" ||

@@ -54,14 +54,12 @@ const PDR_RESUS_BY = [
   "q4YXJgj2sIZ", "LF6ukmshijY", "PlzGmmIbpK5", "bRddgcYH9Qn", "fv703VfWJli",
   "NEW_pdr_resus_nursing_assistant", "J3VHBvaXyyb",
 ];
-const PDR_RESUS_DONE = [
-  "mkQMb4ANZ1C", "x7fsCQzTP4G", "HeOmzW0Bj8f", "IELb95GgJhj",
-  "YPDveEOR7Cz", "yCUx2f9ed7R", "CprvAYJIWNv", "QP3u2BU4E9p",
-];
+const PDR_RESUS_DONE = ["x7fsCQzTP4G", "mkQMb4ANZ1C", "HeOmzW0Bj8f"];
 const PDR_MEDICATIONS = [
-  "NEW_pdr_med_oxygen_free_flow", "NEW_pdr_med_oxygen_cpap", "NEW_pdr_med_adrenaline",
+  "IELb95GgJhj", "NEW_pdr_med_oxygen_free_flow", "NEW_pdr_med_oxygen_cpap", "NEW_pdr_med_adrenaline",
   "NEW_pdr_med_surfactant", "NEW_pdr_med_iv_fluids", "NEW_pdr_med_caffeine_citrate",
-  "NEW_pdr_med_blood_transfusion", "NEW_pdr_med_other",
+  "NEW_pdr_med_blood_transfusion", "YPDveEOR7Cz", "yCUx2f9ed7R", "NEW_pdr_med_other",
+  "CprvAYJIWNv", "QP3u2BU4E9p",
 ];
 
 /** Newborn-only fields closed for fresh/macerated stillbirth. */
@@ -956,13 +954,14 @@ export const computeSkipState = (
     if (isTruthyCheckbox(values.Yis06rsFWQz) || isYes(values, "Yis06rsFWQz", meta)) {
       for (const de of PDR_APGAR_SCORES) state.hiddenFields.add(de);
     }
+    // 3.7.4 lists only the three resuscitation steps, and only when resuscitation was done.
     if (!isYes(values, "x7k2caL4psq", meta)) {
-      for (const de of [...PDR_RESUS_DONE, ...PDR_RESUS_BY, ...PDR_MEDICATIONS]) state.hiddenFields.add(de);
+      for (const de of [...PDR_RESUS_DONE, ...PDR_RESUS_BY]) state.hiddenFields.add(de);
     }
-    // 3.7.4.2 medication items open when "Medication given" is ticked.
-    if (!isTruthyCheckbox(values.CprvAYJIWNv)) {
-      for (const de of PDR_MEDICATIONS) state.hiddenFields.add(de);
-    }
+    // Retired questions stay off the form. Their saved answers are left as they are.
+    state.hiddenFields.add("CprvAYJIWNv");
+    state.hiddenFields.add("QP3u2BU4E9p");
+    state.hiddenFields.add("NEW_pdr_med_oxygen_free_flow");
 
     // 1.4 / 1.7 "Others, specify"
     if (!/other/i.test(optionLabel("NEW_pdr_facility_level", values.NEW_pdr_facility_level, meta))) {

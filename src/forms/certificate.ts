@@ -28,7 +28,7 @@ export const certificateFilled = (values: Record<string, any>): boolean =>
   CERTIFICATE_FIELDS.some((de) => answered(values[de]));
 
 /** What still has to be entered before the certificate can be saved. Empty means ready. */
-export const certificateGaps = (values: Record<string, any>, perinatal: boolean): string[] => {
+export const certificateGaps = (values: Record<string, any>, perinatal: boolean, maternal = false): string[] => {
   const gaps: string[] = [];
   if (!answered(values[LINE_A_CAUSE])) {
     gaps.push("Enter the disease or condition directly leading to death (line a).");
@@ -36,7 +36,8 @@ export const certificateGaps = (values: Record<string, any>, perinatal: boolean)
   if (perinatal && !answered(values[LINE_A_CODE])) {
     gaps.push("Select the ICD-11 code for line a.");
   }
-  if (perinatal && !answered(values[CERTIFICATE_PLACE_OF_DEATH])) {
+  const placeFromReview = maternal && answered(values.NEW_mdr_death_place_type);
+  if ((perinatal || maternal) && !answered(values[CERTIFICATE_PLACE_OF_DEATH]) && !placeFromReview) {
     gaps.push("Enter the place of death under ICD-11 certificate details.");
   }
   return gaps;

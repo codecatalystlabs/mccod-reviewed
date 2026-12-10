@@ -46,6 +46,14 @@ export const PENDING_DE_UIDS: Record<string, string> = {
   NEW_pdr_reviewer_details: "W0xhCBT435Y",
   NEW_pdr_neonatal_admission_time: "VsTOk8MFAc2",
 
+  // --- 4 Dec 2026: antibiotics and antihypertensives by stage ---
+  NEW_mdr_antibiotics_antenatal: "nMdrAbxAnt1",
+  NEW_mdr_antibiotics_intrapartum: "nMdrAbxInt1",
+  NEW_mdr_antibiotics_postpartum: "nMdrAbxPos1",
+  NEW_mdr_antihypertensives_antenatal: "nMdrAhtAnt1",
+  NEW_mdr_antihypertensives_intrapartum: "nMdrAhtInt1",
+  NEW_mdr_antihypertensives_postpartum: "nMdrAhtPos1",
+
   // --- 24 Nov 2026 retest: created by scripts/apply-retest-metadata.js ---
   ...RETEST_DE_UIDS,
 };
@@ -179,6 +187,54 @@ export const PENDING_DATA_ELEMENTS: PendingDataElement[] = [
     paperItem: "Date of review",
     name: "Date of Review",
     valueType: "DATE",
+    inLayout: true,
+  },
+  {
+    placeholder: "NEW_mdr_antibiotics_antenatal",
+    form: "mdr",
+    paperItem: "6",
+    name: "Antibiotics (Antenatal)",
+    valueType: "TRUE_ONLY",
+    inLayout: true,
+  },
+  {
+    placeholder: "NEW_mdr_antibiotics_intrapartum",
+    form: "mdr",
+    paperItem: "6",
+    name: "Antibiotics (Intrapartum)",
+    valueType: "TRUE_ONLY",
+    inLayout: true,
+  },
+  {
+    placeholder: "NEW_mdr_antibiotics_postpartum",
+    form: "mdr",
+    paperItem: "6",
+    name: "Antibiotics (Postpartum)",
+    valueType: "TRUE_ONLY",
+    inLayout: true,
+  },
+  {
+    placeholder: "NEW_mdr_antihypertensives_antenatal",
+    form: "mdr",
+    paperItem: "6",
+    name: "Antihypertensives (Antenatal)",
+    valueType: "TRUE_ONLY",
+    inLayout: true,
+  },
+  {
+    placeholder: "NEW_mdr_antihypertensives_intrapartum",
+    form: "mdr",
+    paperItem: "6",
+    name: "Antihypertensives (Intrapartum)",
+    valueType: "TRUE_ONLY",
+    inLayout: true,
+  },
+  {
+    placeholder: "NEW_mdr_antihypertensives_postpartum",
+    form: "mdr",
+    paperItem: "6",
+    name: "Antihypertensives (Postpartum)",
+    valueType: "TRUE_ONLY",
     inLayout: true,
   },
   {

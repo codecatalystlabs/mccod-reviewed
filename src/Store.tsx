@@ -311,7 +311,7 @@ class Store {
 	@observable sorter = "created:desc";
 	@observable search = "";
 	@observable currentPage = "1";
-	@observable activeModule: "home" | "dashboard" | "records" | "mdr" | "pdr" | "cdr" | "mccod" | "mdn" | "pdn" = "home";
+	@observable activeModule: "home" | "dashboard" | "cleaning" | "records" | "mdr" | "pdr" | "cdr" | "mccod" | "mdn" | "pdn" = "home";
 	@observable activeFormId: "mdr" | "pdr" | "cdr" | "mccod" | "mdn" | "pdn" | null = null;
 	@observable programOrganisationUnits = []; /** !!!!!!!!!! */
 	@observable allOrgUnits: any = null;
@@ -452,9 +452,12 @@ class Store {
 	};
 	/** True when a form was opened from the dashboard, so the form can offer a way back. */
 	@observable returnToDashboard: boolean = false;
+	/** True when a form was opened from data cleaning, so the form can offer a way back. */
+	@observable returnToCleaning: boolean = false;
 
-	@action openModule = (m: "home" | "dashboard" | "records" | "mdr" | "pdr" | "cdr" | "mccod" | "mdn" | "pdn") => {
+	@action openModule = (m: "home" | "dashboard" | "cleaning" | "records" | "mdr" | "pdr" | "cdr" | "mccod" | "mdn" | "pdn") => {
 		if (m === "home" || m === "dashboard") this.returnToDashboard = false;
+		if (m === "home" || m === "cleaning") this.returnToCleaning = false;
 		this.activeModule = m;
 		if (m === "mdr" || m === "pdr" || m === "cdr" || m === "mccod" || m === "mdn" || m === "pdn") {
 			this.activeFormId = m;
@@ -469,6 +472,7 @@ class Store {
 
 	@action goHome = () => {
 		this.returnToDashboard = false;
+		this.returnToCleaning = false;
 		this.activeModule = "home";
 		this.activeFormId = null;
 		this.data = null;

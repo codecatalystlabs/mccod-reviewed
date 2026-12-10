@@ -36,6 +36,7 @@ import { useStore } from "../Context";
 import { isTicked, matchOptionCode } from "../forms/legacyValues";
 import { dynamicFormStore, MATERNAL_TO_MCCOD_MAP, CDR_TO_MCCOD_MAP, PERINATAL_TO_MCCOD_MAP } from "../forms/DynamicFormStore";
 import { getFormDefinition, CASE_NUMBER_DE } from "../forms/registry";
+import { missingCaseNumber } from "../forms/caseNumbers";
 import {
   APPROVAL_OPTIONS,
   ApprovalFilter,
@@ -55,7 +56,7 @@ import {
 import { answered, childDateOfDeath, childDerivedValues, childFieldsForDisplay, extendChildLayout, formatFacilityStay, isChildReviewOverdue, isPendingChildField } from "../forms/childReview";
 import { FormField, FormGroup, ListColumn } from "../forms/types";
 import { confirmFlags, flagsByField, mustCorrectFlags, validateReviewForm } from "../forms/reviewValidation";
-import { isMappedPendingDe, toDhis2DeId } from "../forms/pendingDataElements";
+import { fromDhis2DeId, isMappedPendingDe, toDhis2DeId } from "../forms/pendingDataElements";
 import { perinatalDorisPerson } from "../forms/dorisPerson";
 import {
   applySkipEffects,
@@ -636,6 +637,77 @@ const RecordList = observer(({ def, onNew, onView, onEdit }: RecordListProps) =>
     [allColumnDefs, visibleKeys]
   );
 
+  const missingOnList = rows.filter((r: any) => missingCaseNumber(dynamicFormStore.recordValue(r, def.caseNumberField)));
+
+  const generateOne = async (record: any) => {
+    const result = await dynamicFormStore.assignMissingCaseNumbers([
+      { form: def.id, event: record.event, orgUnit: record.orgUnit },
+    ]);
+    if (result.assigned) {
+      notification.success({ message: `Case number ${result.numbers[record.event] || ""} assigned`.trim() });
+    } else if (result.denied) {
+      notification.error({ message: "You can assign a case number only for a record you have the right to read or write." });
+    } else if (!result.failed) {
+      notification.info({ message: "This record already has a case number." });
+    } else {
+      notification.error({ message: "The case number could not be generated." });
+    }
+    await dynamicFormStore.loadRecords(def);
+  };
+
+  const generateAll = () => {
+    const orgUnit = store.selectedOrgUnit;
+    if (!orgUnit) return;
+    Modal.confirm({
+      title: "Generate missing case numbers?",
+      content: "Every record of this form at this facility that has no case number will get the next number in the sequence.",
+      okText: "Generate all",
+      cancelText: "Cancel",
+      onOk: async () => {
+        const result = await dynamicFormStore.assignMissingCaseNumbersAtFacility(def, orgUnit);
+        if (result.assigned) {
+          notification.success({
+            message: `${result.assigned} case number${result.assigned === 1 ? "" : "s"} generated`,
+            description: [
+              result.failed ? `${result.failed} record${result.failed === 1 ? "" : "s"} could not be numbered.` : "",
+              result.denied ? `${result.denied} record${result.denied === 1 ? "" : "s"} left unchanged because you do not have the right to read or write ${result.denied === 1 ? "it" : "them"}.` : "",
+            ].filter(Boolean).join(" ") || undefined,
+          });
+        } else if (result.denied) {
+          notification.error({ message: "You can assign case numbers only for records you have the right to read or write." });
+        } else if (result.failed) {
+          notification.error({ message: "The case numbers could not be generated." });
+        } else {
+          notification.info({ message: "Every record at this facility already has a case number." });
+        }
+        await dynamicFormStore.loadRecords(def);
+      },
+    });
+  };
+
+  const confirmDelete = (record: any) => {
+    const caseNumber = dynamicFormStore.recordValue(record, def.caseNumberField) || record.event;
+    Modal.confirm({
+      title: "Delete this record?",
+      content: `Case ${caseNumber} will be removed. This cannot be undone. Confirm only if you want to delete it.`,
+      okText: "Yes, delete",
+      okType: "primary",
+      cancelText: "Keep record",
+      onOk: async () => {
+        const linked = def.linkedField ? dynamicFormStore.recordValue(record, def.linkedField) : "";
+        const certificateId =
+          typeof linked === "string" && linked.length === 11 && !/^(true|false|1|0|yes|no)$/i.test(linked)
+            ? linked
+            : null;
+        const ok = await dynamicFormStore.deleteRecord(record.event, certificateId);
+        if (ok) {
+          notification.success({ message: "Record deleted" });
+          await dynamicFormStore.loadRecords(def);
+        }
+      },
+    });
+  };
+
   const columns: any[] = activeColumns.map((col) => ({
     title: col.title,
     key: col.key,
@@ -697,6 +769,20 @@ const RecordList = observer(({ def, onNew, onView, onEdit }: RecordListProps) =>
         );
       }
       const opt = col.de ? displayValueByDe(col.de, r) : "";
+      if (col.key === "case" && missingCaseNumber(dynamicFormStore.recordValue(r, def.caseNumberField))) {
+        return (
+          <Button
+            size="small"
+            loading={dynamicFormStore.assigningCaseNumbers}
+            onClick={(e) => {
+              e.stopPropagation();
+              generateOne(r);
+            }}
+          >
+            Generate case number
+          </Button>
+        );
+      }
       return opt || "—";
     },
   }));
@@ -705,7 +791,19 @@ const RecordList = observer(({ def, onNew, onView, onEdit }: RecordListProps) =>
     key: "actions",
     align: "right" as const,
     render: (_: any, r: any) => (
-      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+        {missingCaseNumber(dynamicFormStore.recordValue(r, def.caseNumberField)) && (
+          <Button
+            size="small"
+            loading={dynamicFormStore.assigningCaseNumbers}
+            onClick={(e) => {
+              e.stopPropagation();
+              generateOne(r);
+            }}
+          >
+            Generate case number
+          </Button>
+        )}
         <Button
           size="small"
           onClick={(e) => {
@@ -724,6 +822,16 @@ const RecordList = observer(({ def, onNew, onView, onEdit }: RecordListProps) =>
           }}
         >
           Edit
+        </Button>
+        <Button
+          size="small"
+          className="dform-delete"
+          onClick={(e) => {
+            e.stopPropagation();
+            confirmDelete(r);
+          }}
+        >
+          Delete
         </Button>
       </div>
     ),
@@ -798,6 +906,11 @@ const RecordList = observer(({ def, onNew, onView, onEdit }: RecordListProps) =>
               <Button>Columns ({activeColumns.length})</Button>
             </Popover>
           )}
+          {store.selectedOrgUnit && missingOnList.length > 0 && (
+            <Button loading={dynamicFormStore.assigningCaseNumbers} onClick={generateAll}>
+              Generate all missing case numbers
+            </Button>
+          )}
           <Button type="primary" onClick={onNew} disabled={!canAdd}>
             + New {def.title}
           </Button>
@@ -840,11 +953,12 @@ interface RecordDetailProps {
   record: any | null;
   onClose: () => void;
   onEdit: (event: any) => void;
+  onGenerated?: (record: any) => void;
 }
 
 /** Read-only, full-detail view of a saved death record, grouped by section. */
 const RecordDetail = observer(
-  ({ def, record, onClose, onEdit }: RecordDetailProps) => {
+  ({ def, record, onClose, onEdit, onGenerated }: RecordDetailProps) => {
     const sections = record
       ? def.layout
           .map((section) => ({
@@ -875,12 +989,63 @@ const RecordDetail = observer(
         footer={
           <div className="dfd-footer">
             <Button onClick={onClose}>Close</Button>
+            {record && missingCaseNumber(dynamicFormStore.recordValue(record, def.caseNumberField)) && (
+              <Button
+                loading={dynamicFormStore.assigningCaseNumbers}
+                onClick={async () => {
+                  const result = await dynamicFormStore.assignMissingCaseNumbers([
+                    { form: def.id, event: record.event, orgUnit: record.orgUnit },
+                  ]);
+                  if (result.assigned) {
+                    notification.success({ message: `Case number ${result.numbers[record.event] || ""} assigned`.trim() });
+                    await dynamicFormStore.loadRecords(def);
+                    const updated = dynamicFormStore.records.find((row: any) => row.event === record.event);
+                    if (updated && onGenerated) onGenerated(updated);
+                  } else if (result.denied) {
+                    notification.error({ message: "You can assign a case number only for a record you have the right to read or write." });
+                  } else if (result.failed) {
+                    notification.error({ message: "The case number could not be generated." });
+                  }
+                }}
+              >
+                Generate case number
+              </Button>
+            )}
             <Button
               type="primary"
               onClick={() => record && onEdit(record)}
               className="dfd-edit"
             >
               Edit this record
+            </Button>
+            <Button
+              className="dform-delete"
+              onClick={() => {
+                if (!record) return;
+                const caseNumber = dynamicFormStore.recordValue(record, def.caseNumberField) || record.event;
+                Modal.confirm({
+                  title: "Delete this record?",
+                  content: `Case ${caseNumber} will be removed. This cannot be undone. Confirm only if you want to delete it.`,
+                  okText: "Yes, delete",
+                  okType: "primary",
+                  cancelText: "Keep record",
+                  onOk: async () => {
+                    const linked = def.linkedField ? dynamicFormStore.recordValue(record, def.linkedField) : "";
+                    const certificateId =
+                      typeof linked === "string" && linked.length === 11 && !/^(true|false|1|0|yes|no)$/i.test(linked)
+                        ? linked
+                        : null;
+                    const ok = await dynamicFormStore.deleteRecord(record.event, certificateId);
+                    if (ok) {
+                      notification.success({ message: "Record deleted" });
+                      onClose();
+                      await dynamicFormStore.loadRecords(def);
+                    }
+                  },
+                });
+              }}
+            >
+              Delete
             </Button>
           </div>
         }
@@ -964,6 +1129,7 @@ export const DynamicForm = observer(() => {
 
 
   const [currentStep, setCurrentStep] = useState(0);
+  const [cleaningFocus, setCleaningFocus] = useState<{ fields: string[]; label: string; detail: string } | null>(null);
   const [savedOnce, setSavedOnce] = useState(false);
   const [mode, setMode] = useState<"list" | "form">("list");
   const [formKey, setFormKey] = useState(0);
@@ -1246,6 +1412,47 @@ export const DynamicForm = observer(() => {
 
   // Load MCCOD data when the Certified Cause of Death section becomes active
   const stepKeysStr = stepKeys.join(",");
+
+  useEffect(() => {
+    if (mode !== "form") return;
+    const pending = dynamicFormStore.pendingCleaningFocus;
+    if (!pending) return;
+    dynamicFormStore.pendingCleaningFocus = null;
+    setCleaningFocus(pending);
+  }, [mode, formKey]);
+
+  useEffect(() => {
+    if (!cleaningFocus || mode !== "form" || !def) return;
+    const ids = cleaningFocus.fields.flatMap((de) => [de, fromDhis2DeId(de), toDhis2DeId(de)]);
+    const section = def.layout.findIndex((sec) =>
+      sec.groups.some((g) => g.fields.some((f) => ids.includes(f.de) || ids.includes(toDhis2DeId(f.de))))
+    );
+    if (section >= 0) {
+      const step = stepKeys.indexOf(String(section));
+      if (step >= 0 && step !== currentStep) {
+        setCurrentStep(step);
+        return;
+      }
+    }
+    let tries = 0;
+    let timer = 0;
+    const find = () => {
+      const node = ids
+        .map((id) => document.querySelector(`[data-cleaning-field="${id}"]`) as HTMLElement | null)
+        .find((item) => !!item);
+      if (node) {
+        node.scrollIntoView({ behavior: "smooth", block: "center" });
+        node.classList.add("dform-cleaning-target");
+        const input = node.querySelector("input, textarea, button, [tabindex]") as HTMLElement | null;
+        input?.focus();
+        return;
+      }
+      tries += 1;
+      if (tries < 10) timer = window.setTimeout(find, 160);
+    };
+    timer = window.setTimeout(find, 80);
+    return () => window.clearTimeout(timer);
+  }, [cleaningFocus, mode, currentStep, stepKeysStr, def, formKey]);
   useEffect(() => {
     if (!def || mode !== "form" || dynamicFormStore.loadingMeta) return;
     const clampedStep = Math.min(currentStep, Math.max(0, stepKeys.length - 1));
@@ -1271,8 +1478,8 @@ export const DynamicForm = observer(() => {
           if (mccodValues && Object.keys(mccodValues).length > 0) {
             // Only overwrite fields that are currently empty to avoid wiping user input
             const currentValues = form.getFieldsValue(true);
-            const certificateFields = def.id === "pdr" ? new Set(
-              def.layout.filter(({ title }) => /^ICD-11 certificate details$|^CERTIFIED CAUSE OF DEATH/i.test(title))
+            const certificateFields = def.id === "pdr" || def.id === "mdr" ? new Set(
+              def.layout.filter(({ title }) => /^ICD-11 certificate details$|^CERTIFIED CAUSE OF DEATH|^SECTION 8b/i.test(title))
                 .flatMap(({ groups }) => groups.flatMap(({ fields }) =>
                   fields.flatMap(({ de, codeField, uriField }) => [de, codeField, uriField])))
             ) : null;
@@ -1352,6 +1559,14 @@ export const DynamicForm = observer(() => {
     if (def?.id === "pdr") {
       const stay = stayDuration(out[PDR_ADMISSION], out[PDR_DEATH]);
       if (stay) PDR_STAY.forEach((de, i) => { out[de] = stay[i]; });
+      if (isTicked(out.IELb95GgJhj) || isTicked(out.NEW_pdr_med_oxygen_free_flow)) out.IELb95GgJhj = true;
+    }
+    if (def?.id === "mdr") {
+      if (!answered(out.ZYKmQ9GPOaF) && answered(out.FIfoObQJvNp)) out.ZYKmQ9GPOaF = out.FIfoObQJvNp;
+      if (!answered(out.q7e7FOXKnOf) && answered(out.iJqBq0kQtWO)) out.q7e7FOXKnOf = out.iJqBq0kQtWO;
+      if (!answered(out.xNCSFrgdUgi) && answered(out.NEW_mdr_death_place_type)) {
+        out.xNCSFrgdUgi = out.NEW_mdr_death_place_type;
+      }
     }
     return def?.id === "cdr" ? { ...out, ...childDerivedValues(out, childFieldIds) } : out;
   };
@@ -1410,6 +1625,7 @@ export const DynamicForm = observer(() => {
   };
 
   const openEdit = (event: any) => {
+    if (!dynamicFormStore.pendingCleaningFocus) setCleaningFocus(null);
     dynamicFormStore.loadEventForEdit(event);
     const draft = readPerinatalDraft(event.orgUnit || store.selectedOrgUnit, event.event);
     dynamicFormStore.setDefaults({ ...dynamicFormStore.defaultValues, ...draft });
@@ -1886,6 +2102,18 @@ export const DynamicForm = observer(() => {
         patch[RESIDENCE.subcounty] = null;
       }
     }
+    if (def.id === "mdr") {
+      const previous = formValues;
+      if ("FIfoObQJvNp" in changed && (!answered(allValues.ZYKmQ9GPOaF) || allValues.ZYKmQ9GPOaF === previous.FIfoObQJvNp)) {
+        patch.ZYKmQ9GPOaF = changed.FIfoObQJvNp;
+      }
+      if ("iJqBq0kQtWO" in changed && (!answered(allValues.q7e7FOXKnOf) || String(allValues.q7e7FOXKnOf) === String(previous.iJqBq0kQtWO))) {
+        patch.q7e7FOXKnOf = changed.iJqBq0kQtWO;
+      }
+      if ("NEW_mdr_death_place_type" in changed && (!answered(allValues.xNCSFrgdUgi) || allValues.xNCSFrgdUgi === previous.NEW_mdr_death_place_type)) {
+        patch.xNCSFrgdUgi = changed.NEW_mdr_death_place_type;
+      }
+    }
     if (Object.keys(patch).length) {
       form.setFieldsValue(patch);
       setFormValues((prev) => ({ ...prev, ...allValues, ...patch }));
@@ -1934,7 +2162,7 @@ export const DynamicForm = observer(() => {
             <tbody>
               <tr>
                 {fields.map((field) => (
-                  <td key={field.de}>
+                  <td key={field.de} data-cleaning-field={field.de}>
                     <Form.Item name={field.de} valuePropName={valuePropName(field)} noStyle>
                       <FieldWidget
                         field={field}
@@ -1993,7 +2221,7 @@ export const DynamicForm = observer(() => {
               const fieldHint = skip.hints[field.de] || field.hint;
               const flag = flagMap[field.de];
               return field.icd ? (
-                <Col key={field.de} xs={24} {...fieldSpan(field)}>
+                <Col key={field.de} xs={24} {...fieldSpan(field)} data-cleaning-field={field.de}>
                   <div
                     className={`dform-item dform-icd${locked ? " dform-item-locked" : ""}`}
                   >
@@ -2010,7 +2238,7 @@ export const DynamicForm = observer(() => {
                   </div>
                 </Col>
               ) : (
-                <Col key={field.de} xs={24} {...fieldSpan(field)} style={{ display: field.de === "ZkNDFfFSTYg" ? "none" : undefined }}>
+                <Col key={field.de} xs={24} {...fieldSpan(field)} data-cleaning-field={field.de} style={{ display: field.de === "ZkNDFfFSTYg" ? "none" : undefined }}>
                   <Form.Item
                     name={field.de}
                     label={field.label}
@@ -2099,16 +2327,17 @@ export const DynamicForm = observer(() => {
       const flag = flagMap[field.de];
       if (dynamicFormStore.meta[field.de]?.valueType === "TRUE_ONLY") {
         return (
-          <Form.Item
-            key={field.de}
-            name={field.de}
-            valuePropName="checked"
-            validateStatus={flag ? (flag.type === "mustCorrect" ? "error" : "warning") : undefined}
-            help={flag?.message}
-            className="dform-list-item"
-          >
-            <Checkbox disabled={locked}>{field.label}</Checkbox>
-          </Form.Item>
+          <div key={field.de} data-cleaning-field={field.de}>
+            <Form.Item
+              name={field.de}
+              valuePropName="checked"
+              validateStatus={flag ? (flag.type === "mustCorrect" ? "error" : "warning") : undefined}
+              help={flag?.message}
+              className="dform-list-item"
+            >
+              <Checkbox disabled={locked}>{field.label}</Checkbox>
+            </Form.Item>
+          </div>
         );
       }
       return <Row key={field.de}>{renderFieldCol(field)}</Row>;
@@ -2140,7 +2369,7 @@ export const DynamicForm = observer(() => {
                   const ticked = dynamicFormStore.meta[factor.de]?.valueType === "TRUE_ONLY";
                   const flag = flagMap[factor.de];
                   return (
-                    <tr key={factor.de}>
+                    <tr key={factor.de} data-cleaning-field={factor.de}>
                       <td>{numberOf(factor.label)}</td>
                       <td>{withoutNumber(factor.label)}</td>
                       {ticked ? (
@@ -2202,7 +2431,7 @@ export const DynamicForm = observer(() => {
                   <tr key={row[0].de}>
                     <td>{numberOf(row[0].label) || index + 1}</td>
                     {row.map((field) => (
-                      <td key={field.de}>
+                      <td key={field.de} data-cleaning-field={field.de}>
                         <Form.Item name={field.de} noStyle>
                           <FieldWidget
                             field={field}
@@ -2306,6 +2535,14 @@ export const DynamicForm = observer(() => {
                 </button>
               </>
             )}
+            {store.returnToCleaning && (
+              <>
+                <span className="dform-sep">/</span>
+                <button className="dform-link" onClick={() => store.openModule("cleaning")}>
+                  ← Data cleaning
+                </button>
+              </>
+            )}
             <span className="dform-sep">/</span>
             <span className="dform-hero-name">{def.title}</span>
           </div>
@@ -2327,13 +2564,20 @@ export const DynamicForm = observer(() => {
             def={def}
             onNew={openNew}
             onView={setDetailRecord}
-            onEdit={openEdit}
+            onEdit={(event) => {
+              dynamicFormStore.pendingCleaningFocus = null;
+              setCleaningFocus(null);
+              openEdit(event);
+            }}
           />
           <RecordDetail
             def={def}
             record={detailRecord}
             onClose={() => setDetailRecord(null)}
+            onGenerated={setDetailRecord}
             onEdit={(r) => {
+              dynamicFormStore.pendingCleaningFocus = null;
+              setCleaningFocus(null);
               setDetailRecord(null);
               openEdit(r);
             }}
@@ -2348,6 +2592,31 @@ export const DynamicForm = observer(() => {
         <span className="dform-toolbar-title">
           {dynamicFormStore.currentEvent ? "Editing record" : "New record"}
         </span>
+        {dynamicFormStore.currentEvent?.event &&
+          missingCaseNumber(dynamicFormStore.recordValue(dynamicFormStore.currentEvent, def.caseNumberField)) && (
+            <Button
+              size="small"
+              loading={dynamicFormStore.assigningCaseNumbers}
+              onClick={async () => {
+                const eventId = dynamicFormStore.currentEvent.event;
+                const result = await dynamicFormStore.assignMissingCaseNumbers([
+                  { form: def.id, event: eventId, orgUnit: dynamicFormStore.currentEvent.orgUnit },
+                ]);
+                const assigned = result.numbers[eventId];
+                if (assigned && result.assigned) {
+                  form.setFieldsValue({ [def.caseNumberField]: assigned });
+                  setFormValues((previous) => ({ ...previous, [def.caseNumberField]: assigned }));
+                  notification.success({ message: `Case number ${assigned} assigned` });
+                } else if (result.denied) {
+                  notification.error({ message: "You can assign a case number only for a record you have the right to read or write." });
+                } else if (result.failed) {
+                  notification.error({ message: "The case number could not be generated." });
+                }
+              }}
+            >
+              Generate case number
+            </Button>
+          )}
         <span className="dform-step-counter">
           Step {stepKeys.length ? clampedStep + 1 : 0} of {stepKeys.length}
         </span>
@@ -2448,7 +2717,11 @@ export const DynamicForm = observer(() => {
                     description={
                       <>
                         Their data elements are not on the DHIS2 programme stage, so answers to them are not stored.
-                        Ask a DHIS2 administrator to run the retest metadata script.
+                        Ask a DHIS2 administrator to add them to the programme stage
+                        {unsavedQuestions.some((label) => /Antibiotics|Antihypertensives/i.test(label))
+                          ? " (scripts/apply-intervention-metadata.js --apply)"
+                          : ""}
+                        .
                         <div className="dform-unsaved-list">
                           {unsavedQuestions.slice(0, 12).join("; ")}
                           {unsavedQuestions.length > 12 ? `; and ${unsavedQuestions.length - 12} more` : ""}
@@ -2458,6 +2731,15 @@ export const DynamicForm = observer(() => {
                   />
                 )}
 
+                {cleaningFocus && (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    style={{ marginBottom: 12 }}
+                    message={cleaningFocus.label}
+                    description={cleaningFocus.detail}
+                  />
+                )}
                 <Spin spinning={dynamicFormStore.loadingMeta || ninLoading}>
                   <Form
                     form={form}
@@ -2584,7 +2866,13 @@ export const DynamicForm = observer(() => {
             dynamicFormStore.dorisReport && (
               <div className="dform-doris-report">
                 <strong>WHO DORIS report</strong>
-                <pre>{dynamicFormStore.dorisReport}</pre>
+                {String(dynamicFormStore.dorisReport).split(/\n+/).filter(Boolean).map((line, i) => (
+                  /age is between day/i.test(line) ? (
+                    <p key={i} className="dform-doris-note">Reminder: {line.replace(/^Warning:\s*/i, "")} Please check the cause. This does not block the certificate.</p>
+                  ) : (
+                    <pre key={i}>{line}</pre>
+                  )
+                ))}
               </div>
             )}
         </div>
@@ -2599,6 +2887,37 @@ export const DynamicForm = observer(() => {
           {clampedStep === 0 ? "← Records" : "← Back"}
         </Button>
         <div className="dform-actions-right">
+          {dynamicFormStore.currentEvent?.event && (
+            <Button
+              className="dform-delete"
+              onClick={() => {
+                const record = dynamicFormStore.currentEvent;
+                const caseNumber = dynamicFormStore.recordValue(record, def.caseNumberField) || record.event;
+                Modal.confirm({
+                  title: "Delete this record?",
+                  content: `Case ${caseNumber} will be removed. This cannot be undone. Confirm only if you want to delete it.`,
+                  okText: "Yes, delete",
+                  okType: "primary",
+                  cancelText: "Keep record",
+                  onOk: async () => {
+                    const linked = def.linkedField ? dynamicFormStore.recordValue(record, def.linkedField) : "";
+                    const certificateId =
+                      typeof linked === "string" && linked.length === 11 && !/^(true|false|1|0|yes|no)$/i.test(linked)
+                        ? linked
+                        : dynamicFormStore.mccodEventUid;
+                    const ok = await dynamicFormStore.deleteRecord(record.event, certificateId);
+                    if (ok) {
+                      notification.success({ message: "Record deleted" });
+                      setMode("list");
+                      await dynamicFormStore.loadRecords(def);
+                    }
+                  },
+                });
+              }}
+            >
+              Delete
+            </Button>
+          )}
           {def.id === "cdr" && !savedOnce && (
             <Button
               onClick={() => saveChildReview("draft")}

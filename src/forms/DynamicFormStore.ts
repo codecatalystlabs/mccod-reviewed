@@ -2,7 +2,7 @@ import { action, observable, runInAction } from "mobx";
 import moment from "moment";
 import { notification } from "antd";
 import { store as mainStore } from "../Store";
-import { FormDefinition } from "./types";
+import { FormDefinition, FormId } from "./types";
 import { answered, ChildFieldIds, childDateOfDeath, childDerivedValues, childFields, extendChildLayout, isPendingChildField, resolveChildFields, validateChildReview } from "./childReview";
 import { computeSkipState, isNo, isYes, MDR_ADMISSION, MDR_DEATH, MDR_STAY, PDR_ADMISSION, PDR_DEATH, PDR_STAY, maternalPregnancyOutcome, stayDuration } from "./skipLogic";
 import {
@@ -15,7 +15,9 @@ import {
 import { mustCorrectFlags, validateReviewForm } from "./reviewValidation";
 import { perinatalDorisPerson } from "./dorisPerson";
 import { valuesFromEvent } from "./recordSearch";
-import { CASE_NUMBER_DE, MCCOD_PROGRAM, MCCOD_STAGE } from "./registry";
+import { CASE_NUMBER_DE, LINKED_DE, MCCOD_PROGRAM, MCCOD_STAGE, formDefinitions, getFormDefinition } from "./registry";
+import { caseNumberPrefixFor, formatCaseNumber, highestCaseSequence, missingCaseNumber } from "./caseNumbers";
+import { canAssignCaseNumber } from "./recordAccess";
 import { resolveEventAttributeOptionCombo } from "./trackerCategory";
 import { assertTrackerImport, notifyTrackerFailure, showSaveFailure } from "./trackerErrors";
 import { certificateFilled, certificateGaps, estimatedBirthDateFromAge } from "./certificate";
@@ -26,8 +28,8 @@ export const MATERNAL_TO_MCCOD_MAP: Record<string, string> = {
   "iJqBq0kQtWO": "q7e7FOXKnOf", // Age
   "BRtcz4HV7Ak": "FGagV1Utrdh", // Inpatient Number
   "hcu4LCAMSkz": "dsiwvNQLe5n", // Village
-  "FHmHV9mElbD": "t5nTEmlScSt", // District
-  "ioXkKfrgCJa": "u44XP9fZweA", // Subcounty
+  "FHmHV9mElbD": "u44XP9fZweA", // District -> certificate District
+  "ioXkKfrgCJa": "t5nTEmlScSt", // Subcounty -> certificate Subcounty
   "itNUbtIXfCT": "ZKBE8Xm9DJG", // MoH Case Number
   "ByIsCiqkq4v": "ymyLrfEcYkD", // Parity
   "jdxl2rdeDEk": "lQ1Byr04JTx", // Weeks of Pregnancy
@@ -79,8 +81,8 @@ export const PERINATAL_TO_MCCOD_MAP: Record<string, string> = {
   "hTYVRRvhYEt": "DdfDMFW4EJ9", // Mother's Age (years) -> Age of mother (years)
   "dKQIx7sVFbD": "bNpMzyShDCX", // Parish -> Residence-Parish
   "T0f4UTwxd6Q": "dsiwvNQLe5n", // Village -> Village / Occupation
-  "t5nTEmlScSt": "t5nTEmlScSt", // District -> District
-  "u44XP9fZweA": "u44XP9fZweA", // Subcounty -> Subcounty
+  "t5nTEmlScSt": "u44XP9fZweA", // District -> certificate District
+  "u44XP9fZweA": "t5nTEmlScSt", // Subcounty -> certificate Subcounty
   "Dq9aH0aZ2wb": "i8rrl8YWxLF", // Date and Time of Death -> Date and time of Death
   "ZkNDFfFSTYg": "ZkNDFfFSTYg", // Linked status -> Linked
 };
@@ -141,6 +143,7 @@ class DynamicFormStore {
   @observable meta: Record<string, DeMeta> = {};
   @observable loadingMeta = false;
   @observable saving = false;
+  @observable assigningCaseNumbers = false;
   @observable computingDoris = false;
   @observable dorisReport = "";
   @observable currentEvent: any = null;
@@ -159,6 +162,8 @@ class DynamicFormStore {
   @observable perinatalCaseNumbers: Set<string> = new Set();
   @observable childCaseNumbers: Set<string> = new Set();
   @observable pendingEditEvent: any = null;
+  /** Question to open after a cleaning finding is opened. */
+  pendingCleaningFocus: { fields: string[]; label: string; detail: string } | null = null;
   /** Data element ids that actually belong to the active program stage. */
   stageDataElements: Set<string> = new Set();
   @observable childFieldIds: ChildFieldIds = {};
@@ -479,6 +484,12 @@ class DynamicFormStore {
         (ev.dataValues || []).forEach((dv: any) => {
           mapped[dv.dataElement] = dv.value;
         });
+        if (this.activeForm?.id === "pdr") {
+          const district = mapped.u44XP9fZweA;
+          const subcounty = mapped.t5nTEmlScSt;
+          if (district !== undefined) mapped.t5nTEmlScSt = district;
+          if (subcounty !== undefined) mapped.u44XP9fZweA = subcounty;
+        }
         return mapped;
       }
       console.log(`[MCCOD Sync] No existing MCCOD event found for case: ${caseNumber}`);
@@ -761,6 +772,499 @@ class DynamicFormStore {
     return [...problems, ...certificateGaps(values, true)];
   };
 
+  private programIdFor = async (def: FormDefinition): Promise<string | null> => {
+    if (def.program) return def.program;
+    if (def.id === "mccod") return MCCOD_PROGRAM;
+    if (this.activeForm?.id === def.id && this.program) return this.program;
+    if (!def.programStage) return null;
+    try {
+      const stageRes: any = await this.engine.link.fetch(
+        `/api/programStages/${def.programStage}.json?fields=program[id]`
+      );
+      return stageRes?.program?.id ?? null;
+    } catch (e) {
+      console.log("programIdFor error", e);
+      return null;
+    }
+  };
+
+  private accessScope: {
+    unrestricted: boolean;
+    captureUnits: { id: string; path?: string }[];
+    viewUnits: { id: string; path?: string }[];
+  } | null = null;
+  private orgUnitPaths: Record<string, string> = {};
+  private programAccessCache: Record<string, any> = {};
+
+  private loadAccessScope = async () => {
+    if (this.accessScope) return this.accessScope;
+    const me: any = await this.engine.link.fetch(
+      `/api/me.json?fields=authorities,organisationUnits[id,path],dataViewOrganisationUnits[id,path]`,
+      { cache: "no-store" }
+    );
+    const authorities: string[] = me?.authorities || [];
+    const captureUnits = me?.organisationUnits || [];
+    const viewUnits = (me?.dataViewOrganisationUnits || []).length
+      ? me.dataViewOrganisationUnits
+      : captureUnits;
+    this.accessScope = {
+      unrestricted: authorities.includes("ALL"),
+      captureUnits,
+      viewUnits,
+    };
+    return this.accessScope;
+  };
+
+  private pathOfOrgUnit = async (orgUnitId: string): Promise<string> => {
+    if (this.orgUnitPaths[orgUnitId]) return this.orgUnitPaths[orgUnitId];
+    try {
+      const ou: any = await this.engine.link.fetch(
+        `/api/organisationUnits/${orgUnitId}.json?fields=id,path`,
+        { cache: "no-store" }
+      );
+      this.orgUnitPaths[orgUnitId] = ou?.path || `/${orgUnitId}`;
+    } catch (e) {
+      console.log("pathOfOrgUnit error", e);
+      this.orgUnitPaths[orgUnitId] = "";
+    }
+    return this.orgUnitPaths[orgUnitId];
+  };
+
+  private programAccessOf = async (programId: string) => {
+    if (programId in this.programAccessCache) return this.programAccessCache[programId];
+    try {
+      const program: any = await this.engine.link.fetch(
+        `/api/programs/${programId}.json?fields=id,access`,
+        { cache: "no-store" }
+      );
+      this.programAccessCache[programId] = program?.access ?? null;
+    } catch (e) {
+      console.log("programAccessOf error", e);
+      this.programAccessCache[programId] = { read: false, write: false, data: { read: false, write: false } };
+    }
+    return this.programAccessCache[programId];
+  };
+
+  /** Assignment is allowed only for records this user can read or write. */
+  private canAssignForRecord = async (orgUnitId: string, programId: string | null): Promise<boolean> => {
+    if (!orgUnitId || !programId) return false;
+    try {
+      const scope = await this.loadAccessScope();
+      const orgUnitPath = await this.pathOfOrgUnit(orgUnitId);
+      if (!orgUnitPath && !scope.unrestricted) return false;
+      const programAccess = await this.programAccessOf(programId);
+      return canAssignCaseNumber({
+        unrestricted: scope.unrestricted,
+        orgUnitId,
+        orgUnitPath,
+        captureUnits: scope.captureUnits,
+        viewUnits: scope.viewUnits,
+        programAccess,
+      });
+    } catch (e) {
+      console.log("canAssignForRecord error", e);
+      return false;
+    }
+  };
+
+  private readEvent = async (eventId: string): Promise<any | null> => {
+    try {
+      return await this.engine.link.fetch(
+        `/api/tracker/events/${eventId}?fields=event,program,programStage,orgUnit,occurredAt,status,attributeOptionCombo,dataValues[dataElement,value]`,
+        { cache: "no-store" }
+      );
+    } catch (e) {
+      console.log("readEvent error", e);
+      return null;
+    }
+  };
+
+  private caseNumbersAtFacility = async (
+    program: string,
+    def: FormDefinition,
+    orgUnit: string,
+    prefix?: string
+  ): Promise<string[]> => {
+    const values: string[] = [];
+    for (let page = 1; page <= 40; page++) {
+      const filter = prefix
+        ? `&filter=${def.caseNumberField}:LIKE:${encodeURIComponent(prefix.replace(/[/:]/g, (character) => "/" + character))}`
+        : "";
+      const res: any = await this.fetchTrackerEvents(
+        `/api/tracker/events?program=${program}&programStage=${def.programStage}` +
+          `&orgUnit=${orgUnit}&orgUnitMode=SELECTED${filter}` +
+          `&pageSize=200&page=${page}&fields=event,dataValues[dataElement,value]`
+      );
+      const events = res?.events || [];
+      events.forEach((ev: any) => {
+        const value = String(this.recordValue(ev, def.caseNumberField) || "").trim();
+        if (value) values.push(value);
+      });
+      if (events.length < 200) break;
+    }
+    return values;
+  };
+
+  private linkedCaseNumber = async (def: FormDefinition, event: any, used: Set<string>): Promise<string> => {
+    const take = (value: string) => {
+      const text = String(value || "").trim();
+      return text && !used.has(text) ? text : "";
+    };
+    try {
+      if (def.linkedField) {
+        let linked = String(this.recordValue(event, def.linkedField) || "");
+        if (linked.includes(":")) linked = linked.split(":")[0];
+        if (linked.length === 11 && !/^(true|false|1|0|yes|no)$/i.test(linked)) {
+          const cert = await this.readEvent(linked);
+          const fromCert = take(this.recordValue(cert, CASE_NUMBER_DE));
+          if (fromCert) return fromCert;
+        }
+      }
+      if (def.id === "mccod" && event?.event) {
+        for (const formId of ["mdr", "pdr", "cdr"] as FormId[]) {
+          const review = formDefinitions[formId];
+          const program = await this.programIdFor(review);
+          if (!program || !review.linkedField) continue;
+          const res: any = await this.fetchTrackerEvents(
+            `/api/tracker/events?program=${program}&programStage=${review.programStage}` +
+              `&orgUnit=${event.orgUnit}&orgUnitMode=SELECTED` +
+              `&filter=${LINKED_DE}:EQ:${encodeURIComponent(event.event)}` +
+              `&pageSize=1&fields=event,dataValues[dataElement,value]`
+          );
+          const fromReview = take(this.recordValue(res?.events?.[0], review.caseNumberField));
+          if (fromReview) return fromReview;
+        }
+      }
+    } catch (e) {
+      console.log("linkedCaseNumber error", e);
+    }
+    return "";
+  };
+
+  private writeCaseNumber = async (event: any, field: string, caseNumber: string) => {
+    const dataValues = (event.dataValues || []).map((d: any) => ({
+      dataElement: d.dataElement,
+      value: d.value == null ? null : String(d.value),
+    }));
+    const existing = dataValues.find((d: any) => d.dataElement === field);
+    if (existing) existing.value = caseNumber;
+    else dataValues.push({ dataElement: field, value: caseNumber });
+    await assertTrackerImport(
+      () =>
+        this.engine.mutate({
+          type: "create",
+          resource: "tracker",
+          params: { async: false, importStrategy: "CREATE_AND_UPDATE" },
+          data: {
+            events: [
+              {
+                event: event.event,
+                program: event.program,
+                programStage: event.programStage,
+                orgUnit: event.orgUnit,
+                status: event.status || "COMPLETED",
+                occurredAt: event.occurredAt,
+                ...(event.attributeOptionCombo ? { attributeOptionCombo: event.attributeOptionCombo } : {}),
+                dataValues,
+              },
+            ],
+          },
+        }),
+      {
+        dataValues,
+        label: this.labelForDataElement,
+        read: (url) => this.engine.link.fetch(url, { cache: "no-store" }),
+      }
+    );
+    const patch = (row: any) => {
+      if (!row || row.event !== event.event) return row;
+      const next = (row.dataValues || []).filter((d: any) => d.dataElement !== field);
+      next.push({ dataElement: field, value: caseNumber });
+      return { ...row, dataValues: next };
+    };
+    runInAction(() => {
+      this.records = this.records.map(patch);
+      if (this.currentEvent?.event === event.event) this.currentEvent = patch(this.currentEvent);
+    });
+  };
+
+  /** Write cleaned field values onto a saved event, leaving every other answer as it is. */
+  @action applyRecordChanges = async (
+    eventId: string,
+    changes: { dataElement: string; to: string | null }[]
+  ): Promise<boolean> => {
+    if (!eventId || !changes.length) return false;
+    const event = await this.readEvent(eventId);
+    if (!event?.event) return false;
+    const dataValues = (event.dataValues || []).map((d: any) => ({
+      dataElement: d.dataElement,
+      value: d.value == null ? null : String(d.value),
+    }));
+    changes.forEach((change) => {
+      const existing = dataValues.find((d: any) => d.dataElement === change.dataElement);
+      if (existing) existing.value = change.to;
+      else if (change.to != null) dataValues.push({ dataElement: change.dataElement, value: change.to });
+    });
+    try {
+      await assertTrackerImport(
+        () =>
+          this.engine.mutate({
+            type: "create",
+            resource: "tracker",
+            params: { async: false, importStrategy: "CREATE_AND_UPDATE" },
+            data: {
+              events: [
+                {
+                  event: event.event,
+                  program: event.program,
+                  programStage: event.programStage,
+                  orgUnit: event.orgUnit,
+                  status: event.status || "COMPLETED",
+                  occurredAt: event.occurredAt,
+                  ...(event.attributeOptionCombo ? { attributeOptionCombo: event.attributeOptionCombo } : {}),
+                  dataValues,
+                },
+              ],
+            },
+          }),
+        {
+          dataValues,
+          label: this.labelForDataElement,
+          read: (url) => this.engine.link.fetch(url, { cache: "no-store" }),
+        }
+      );
+      return true;
+    } catch (e) {
+      console.log("applyRecordChanges failed", eventId, e);
+      return false;
+    }
+  };
+
+  /**
+   * After a person confirms that a notification and a review are the same death,
+   * share the available case number. The review number is kept when it exists.
+   * Otherwise the notification number is copied onto the review. If neither has
+   * a number, one is generated for the review and written onto both.
+   */
+  @action shareCaseNumberAfterConfirm = async (
+    notification: { form: FormId; event: string },
+    review: { form: FormId; event: string }
+  ): Promise<{ ok: boolean; denied: boolean; caseNumber: string; message: string }> => {
+    const note = await this.readEvent(notification.event);
+    const rev = await this.readEvent(review.event);
+    if (!note?.event || !rev?.event) {
+      return { ok: false, denied: true, caseNumber: "", message: "One of the records could not be read." };
+    }
+    const noteDef = getFormDefinition(notification.form);
+    const reviewDef = getFormDefinition(review.form);
+    const noteProgram = await this.programIdFor(noteDef);
+    const reviewProgram = await this.programIdFor(reviewDef);
+    if (
+      !(await this.canAssignForRecord(note.orgUnit, noteProgram)) ||
+      !(await this.canAssignForRecord(rev.orgUnit, reviewProgram))
+    ) {
+      return {
+        ok: false,
+        denied: true,
+        caseNumber: "",
+        message: "You can confirm this match only when you have the right to read or write both records.",
+      };
+    }
+    const noteNumber = String(this.recordValue(note, noteDef.caseNumberField) || "").trim();
+    const reviewNumber = String(this.recordValue(rev, reviewDef.caseNumberField) || "").trim();
+    let caseNumber = reviewNumber || noteNumber;
+    if (!caseNumber) {
+      const generated = await this.assignMissingCaseNumbers([
+        { form: review.form, event: review.event, orgUnit: rev.orgUnit },
+      ]);
+      if (generated.denied) {
+        return {
+          ok: false,
+          denied: true,
+          caseNumber: "",
+          message: "You can confirm this match only when you have the right to read or write both records.",
+        };
+      }
+      caseNumber = generated.numbers[review.event] || "";
+      if (!caseNumber) {
+        return { ok: false, denied: false, caseNumber: "", message: "A case number could not be generated." };
+      }
+    }
+    if (noteNumber !== caseNumber) {
+      const saved = await this.applyRecordChanges(note.event, [{ dataElement: noteDef.caseNumberField, to: caseNumber }]);
+      if (!saved) return { ok: false, denied: false, caseNumber, message: "The case number could not be written to the notification." };
+    }
+    if (reviewNumber !== caseNumber) {
+      const saved = await this.applyRecordChanges(rev.event, [{ dataElement: reviewDef.caseNumberField, to: caseNumber }]);
+      if (!saved) return { ok: false, denied: false, caseNumber, message: "The case number could not be written to the review." };
+    }
+    return { ok: true, denied: false, caseNumber, message: "" };
+  };
+
+  /**
+   * Give saved records a national case number when they do not have one.
+   * A linked certificate or review keeps its existing number when that number is free.
+   * Otherwise the next number in that facility, form and year sequence is stored.
+   */
+  @action assignMissingCaseNumbers = async (
+    items: { form: FormId; event: string; orgUnit?: string }[]
+  ): Promise<{ assigned: number; failed: number; denied: number; numbers: Record<string, string> }> => {
+    const numbers: Record<string, string> = {};
+    let assigned = 0;
+    let failed = 0;
+    let denied = 0;
+    if (!items.length) return { assigned, failed, denied, numbers };
+    this.assigningCaseNumbers = true;
+    try {
+      const loaded: { form: FormId; event: any }[] = [];
+      for (const item of items) {
+        const event = await this.readEvent(item.event);
+        if (!event?.event) {
+          denied += 1;
+          continue;
+        }
+        const program = await this.programIdFor(getFormDefinition(item.form));
+        if (!(await this.canAssignForRecord(event.orgUnit || item.orgUnit || "", program))) {
+          denied += 1;
+          continue;
+        }
+        loaded.push({ form: item.form, event });
+      }
+      loaded.sort((a, b) => String(a.event.occurredAt || "").localeCompare(String(b.event.occurredAt || "")) || String(a.event.event).localeCompare(String(b.event.event)));
+
+      const groups = new Map<string, { form: FormId; event: any }[]>();
+      for (const row of loaded) {
+        const def = getFormDefinition(row.form);
+        if (!missingCaseNumber(this.recordValue(row.event, def.caseNumberField))) {
+          const existing = String(this.recordValue(row.event, def.caseNumberField) || "").trim();
+          if (existing) numbers[row.event.event] = existing;
+          continue;
+        }
+        const year = moment(row.event.occurredAt).isValid() ? moment(row.event.occurredAt).format("YYYY") : moment().format("YYYY");
+        const key = `${row.form}|${row.event.orgUnit}|${year}`;
+        const list = groups.get(key) || [];
+        list.push(row);
+        groups.set(key, list);
+      }
+
+      for (const group of Array.from(groups.values())) {
+        const def = getFormDefinition(group[0].form);
+        const orgUnit = group[0].event.orgUnit;
+        const program = await this.programIdFor(def);
+        if (!program || !orgUnit) {
+          failed += group.length;
+          continue;
+        }
+        const year = moment(group[0].event.occurredAt).isValid()
+          ? moment(group[0].event.occurredAt).format("YYYY")
+          : moment().format("YYYY");
+        const facility = await this.getOrgUnitCode(orgUnit);
+        const prefix = caseNumberPrefixFor(def.caseCode || def.id.toUpperCase(), facility, year);
+        let usedValues: string[] = [];
+        try {
+          usedValues = await this.caseNumbersAtFacility(program, def, orgUnit, prefix);
+        } catch (e) {
+          console.log("caseNumbersAtFacility error", e);
+        }
+        const used = new Set(usedValues);
+        let next = highestCaseSequence(usedValues, prefix);
+        for (const row of group) {
+          try {
+            const fresh = await this.readEvent(row.event.event);
+            if (!fresh?.event) {
+              denied += 1;
+              continue;
+            }
+            if (!(await this.canAssignForRecord(fresh.orgUnit, program))) {
+              denied += 1;
+              continue;
+            }
+            if (!missingCaseNumber(this.recordValue(fresh, def.caseNumberField))) {
+              numbers[fresh.event] = String(this.recordValue(fresh, def.caseNumberField)).trim();
+              continue;
+            }
+            let caseNumber = await this.linkedCaseNumber(def, fresh, used);
+            if (!caseNumber) {
+              do {
+                next += 1;
+                caseNumber = formatCaseNumber(prefix, next);
+              } while (used.has(caseNumber));
+            }
+            await this.writeCaseNumber(fresh, def.caseNumberField, caseNumber);
+            used.add(caseNumber);
+            numbers[fresh.event] = caseNumber;
+            assigned += 1;
+          } catch (e) {
+            console.log("assign case number failed", row.event.event, e);
+            failed += 1;
+          }
+        }
+      }
+      return { assigned, failed, denied, numbers };
+    } finally {
+      runInAction(() => {
+        this.assigningCaseNumbers = false;
+      });
+    }
+  };
+
+  /** Assign a case number to every record of this form at the facility that does not have one. */
+  @action assignMissingCaseNumbersAtFacility = async (
+    def: FormDefinition,
+    orgUnit: string
+  ): Promise<{ assigned: number; failed: number; denied: number; numbers: Record<string, string> }> => {
+    const program = await this.programIdFor(def);
+    if (!program || !orgUnit) return { assigned: 0, failed: 0, denied: 0, numbers: {} };
+    if (!(await this.canAssignForRecord(orgUnit, program))) {
+      return { assigned: 0, failed: 0, denied: 1, numbers: {} };
+    }
+    const missing: { form: FormId; event: string; orgUnit: string }[] = [];
+    for (let page = 1; page <= 40; page++) {
+      const res: any = await this.fetchTrackerEvents(
+        `/api/tracker/events?program=${program}&programStage=${def.programStage}` +
+          `&orgUnit=${orgUnit}&orgUnitMode=SELECTED&pageSize=200&page=${page}` +
+          `&fields=event,orgUnit,dataValues[dataElement,value]`
+      );
+      const events = res?.events || [];
+      events.forEach((ev: any) => {
+        if (missingCaseNumber(this.recordValue(ev, def.caseNumberField))) {
+          missing.push({ form: def.id, event: ev.event, orgUnit: ev.orgUnit || orgUnit });
+        }
+      });
+      if (events.length < 200) break;
+    }
+    return this.assignMissingCaseNumbers(missing);
+  };
+
+  /** Delete one saved event. The caller must already have the user's confirmation. */
+  @action deleteRecord = async (eventId: string, linkedCertificateId?: string | null): Promise<boolean> => {
+    if (!eventId) return false;
+    const remove = async (id: string) => {
+      const result: any = await this.engine.mutate({
+        type: "create",
+        resource: "tracker",
+        params: { async: false, importStrategy: "DELETE" },
+        data: { events: [{ event: id }] },
+      });
+      const status = (result?.response ?? result)?.status;
+      if (status === "ERROR") throw new Error("DHIS2 rejected the delete");
+    };
+    try {
+      await remove(eventId);
+      if (linkedCertificateId && linkedCertificateId.length === 11) {
+        try {
+          await remove(linkedCertificateId);
+        } catch (certErr) {
+          console.log("linked certificate delete failed", certErr);
+        }
+      }
+      return true;
+    } catch (e) {
+      showSaveFailure("Could not delete this record", e);
+      return false;
+    }
+  };
+
   /** Persist the review event to DHIS2 (create or update). */
   @action save = async (values: Record<string, any>, mode: "complete" | "draft" | "certify" = "complete"): Promise<boolean> => {
     const def = this.activeForm;
@@ -876,6 +1380,11 @@ class DynamicFormStore {
           values = { ...values, [def.caseNumberField]: caseNo };
         }
       }
+      if (def.id === "pdr") {
+        const oxygen = values.IELb95GgJhj === true || values.IELb95GgJhj === "true" ||
+          values.NEW_pdr_med_oxygen_free_flow === true || values.NEW_pdr_med_oxygen_free_flow === "true";
+        if (oxygen) values = { ...values, IELb95GgJhj: true };
+      }
       if (def.id === "cdr" && !existingEventUid && !values[def.caseNumberField]) {
         showSaveFailure(`Failed to save ${def.title}`, "A case number could not be assigned. Check your connection and try again.");
         return false;
@@ -969,7 +1478,7 @@ class DynamicFormStore {
       // A started certificate that is still incomplete is not written either; the
       // review is saved and the user is told what the certificate still needs.
       const certificateGapList = !def.isMccod && def.id !== "pdr" && certificateFilled(values)
-        ? certificateGaps(values, false)
+        ? certificateGaps(values, false, def.id === "mdr")
         : [];
       if (certificateGapList.length) {
         showSaveFailure("The ICD-11 certificate was not saved yet", certificateGapList, { saved: true });
@@ -1029,7 +1538,18 @@ class DynamicFormStore {
               val = "Female";
             } else if (mccodDe === "RbrUuKFSqkZ" && (val === undefined || val === null || val === "")) {
               val = estimatedBirthDateFromAge(values["iJqBq0kQtWO"]);
+            } else if (mccodDe === "ZYKmQ9GPOaF" && (values.ZYKmQ9GPOaF === undefined || values.ZYKmQ9GPOaF === null || values.ZYKmQ9GPOaF === "")) {
+              val = values.FIfoObQJvNp;
+            } else if (mccodDe === "u44XP9fZweA") {
+              val = values.FHmHV9mElbD;
+            } else if (mccodDe === "t5nTEmlScSt") {
+              val = values.ioXkKfrgCJa;
             }
+          }
+          if (def.id === "pdr") {
+            // Review district/subcounty share UIDs with the certificate, whose labels are the other way round.
+            if (mccodDe === "u44XP9fZweA") val = values.t5nTEmlScSt;
+            if (mccodDe === "t5nTEmlScSt") val = values.u44XP9fZweA;
           }
 
           if (val !== undefined && val !== null && val !== "") {

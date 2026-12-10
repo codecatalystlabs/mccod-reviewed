@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import moment from "moment";
-import { Alert, Button, DatePicker, Empty, Input, Progress, Radio, Select, Skeleton, Table, Tabs, Tag, Tooltip, TreeSelect, message } from "antd";
+import { Alert, Button, DatePicker, Empty, Input, Modal, Progress, Radio, Select, Skeleton, Table, Tabs, Tag, Tooltip, TreeSelect, message } from "antd";
 import { useStore } from "../Context";
 import { dynamicFormStore } from "../forms/DynamicFormStore";
 import { FormId } from "../forms/types";
+import { missingCaseNumber } from "../forms/caseNumbers";
 import { APPROVAL_OPTIONS, ApprovalFilter, SEARCH_FIELDS, SearchField } from "../forms/recordSearch";
 import { Chart } from "./Chart";
 import { LoadedData, Scope, loadDashboard, loadScope } from "./dashboardApi";
@@ -118,6 +119,7 @@ export const Dashboard = observer(() => {
   const kpiRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [generatingCases, setGeneratingCases] = useState(false);
   const requestRef = useRef(0);
 
   // 1. Who is signed in and which org units they own.
@@ -282,6 +284,68 @@ export const Dashboard = observer(() => {
     if (tableRef.current) tableRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
+  const applyAssignedNumbers = (numbers: Record<string, string>) => {
+    setData((current) => {
+      if (!current) return current;
+      return {
+        ...current,
+        records: current.records.map((row) => {
+          const assigned = numbers[row.id];
+          if (!assigned) return row;
+          const field = row.form === "pdn" ? "uSXwOjWCZs1" : "ZKBE8Xm9DJG";
+          const dataValues = (row.raw.dataValues || []).filter((d) => d.dataElement !== field);
+          dataValues.push({ dataElement: field, value: assigned });
+          return { ...row, caseNumber: assigned, missingCaseNumber: false, raw: { ...row.raw, dataValues } };
+        }),
+      };
+    });
+    cachedData = null;
+  };
+
+  const generateOneCase = async (r: DashRecord) => {
+    setGeneratingCases(true);
+    try {
+      const result = await dynamicFormStore.assignMissingCaseNumbers([
+        { form: r.form, event: r.id, orgUnit: r.orgUnit },
+      ]);
+      applyAssignedNumbers(result.numbers);
+      if (result.assigned) message.success(`Case number ${result.numbers[r.id]} assigned`);
+      else if (result.denied) message.error("You can assign a case number only for a record you have the right to read or write.");
+      else if (result.failed) message.error("The case number could not be generated.");
+      else message.info("This record already has a case number.");
+    } finally {
+      setGeneratingCases(false);
+    }
+  };
+
+  const generateAllCases = () => {
+    const missing = filtered.filter((r) => missingCaseNumber(r.caseNumber) || r.missingCaseNumber);
+    if (!missing.length) return;
+    Modal.confirm({
+      title: "Generate missing case numbers?",
+      content: `${missing.length} record${missing.length === 1 ? "" : "s"} in this view ${missing.length === 1 ? "has" : "have"} no case number. Each will get the next number for its form, facility and year.`,
+      okText: "Generate all",
+      cancelText: "Cancel",
+      onOk: async () => {
+        setGeneratingCases(true);
+        try {
+          const result = await dynamicFormStore.assignMissingCaseNumbers(
+            missing.map((r) => ({ form: r.form, event: r.id, orgUnit: r.orgUnit }))
+          );
+          applyAssignedNumbers(result.numbers);
+          if (result.assigned) {
+            message.success(`${result.assigned} case number${result.assigned === 1 ? "" : "s"} generated`);
+          }
+          if (result.failed) message.error(`${result.failed} record${result.failed === 1 ? "" : "s"} could not be numbered.`);
+          if (result.denied) message.error(`${result.denied} record${result.denied === 1 ? "" : "s"} left unchanged because you do not have the right to read or write ${result.denied === 1 ? "it" : "them"}.`);
+          if (!result.assigned && !result.failed && !result.denied) message.info("Those records already have a case number.");
+        } finally {
+          setGeneratingCases(false);
+        }
+      },
+    });
+  };
+
   const openRecord = (r: DashRecord) => {
     dynamicFormStore.pendingEditEvent = {
       ...r.raw,
@@ -290,6 +354,7 @@ export const Dashboard = observer(() => {
     };
     store.setSelectedOrgUnit(r.orgUnit);
     store.returnToDashboard = true;
+    store.returnToCleaning = false;
     store.openModule(r.form);
   };
 
@@ -297,6 +362,7 @@ export const Dashboard = observer(() => {
     const here = (store.userOrgUnits || []).find((u: any) => u.id === areaId);
     if (here && here.leaf) store.setSelectedOrgUnit(here.id);
     store.returnToDashboard = true;
+    store.returnToCleaning = false;
     store.openModule(form);
   };
 
@@ -499,7 +565,21 @@ export const Dashboard = observer(() => {
       title: "Case number",
       key: "case",
       sorter: (a: DashRecord, b: DashRecord) => a.caseNumber.localeCompare(b.caseNumber),
-      render: (_: any, r: DashRecord) => <strong>{r.caseNumber || "—"}</strong>,
+      render: (_: any, r: DashRecord) =>
+        r.caseNumber ? (
+          <strong>{r.caseNumber}</strong>
+        ) : (
+          <Button
+            size="small"
+            loading={generatingCases || dynamicFormStore.assigningCaseNumbers}
+            onClick={(e) => {
+              e.stopPropagation();
+              generateOneCase(r);
+            }}
+          >
+            Generate case number
+          </Button>
+        ),
     },
     {
       title: "Form",
@@ -543,9 +623,47 @@ export const Dashboard = observer(() => {
       key: "open",
       align: "right",
       render: (_: any, r: DashRecord) => (
-        <Button type="primary" size="small" onClick={(e) => { e.stopPropagation(); openRecord(r); }}>
-          Open →
-        </Button>
+        <span style={{ display: "inline-flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          {!r.caseNumber && (
+            <Button
+              size="small"
+              loading={generatingCases || dynamicFormStore.assigningCaseNumbers}
+              onClick={(e) => {
+                e.stopPropagation();
+                generateOneCase(r);
+              }}
+            >
+              Generate case number
+            </Button>
+          )}
+          <Button type="primary" size="small" onClick={(e) => { e.stopPropagation(); openRecord(r); }}>
+            Open →
+          </Button>
+          <Button
+            size="small"
+            className="dash-delete"
+            onClick={(e) => {
+              e.stopPropagation();
+              Modal.confirm({
+                title: "Delete this record?",
+                content: `Case ${r.caseNumber || r.id} will be removed. This cannot be undone. Confirm only if you want to delete it.`,
+                okText: "Yes, delete",
+                okType: "primary",
+                cancelText: "Keep record",
+                onOk: async () => {
+                  const ok = await dynamicFormStore.deleteRecord(r.id);
+                  if (ok) {
+                    message.success("Record deleted");
+                    setData((current) => current ? { ...current, records: current.records.filter((row) => row.id !== r.id) } : current);
+                    cachedData = null;
+                  }
+                },
+              });
+            }}
+          >
+            Delete
+          </Button>
+        </span>
       ),
     },
   ];
@@ -849,6 +967,11 @@ export const Dashboard = observer(() => {
             <div className="dash-card-head">
               <h3>Records</h3>
               <div className="dash-quick" data-html2canvas-ignore="true">
+                {filtered.some((r) => !r.caseNumber) && (
+                  <Button size="small" loading={generatingCases} onClick={generateAllCases}>
+                    Generate all missing case numbers
+                  </Button>
+                )}
                 <span>Start new:</span>
                 {DASH_FORMS.map((f) => (
                   <Button key={f} size="small" onClick={() => startNew(f)} style={{ borderColor: FORM_COLOR[f], color: FORM_COLOR[f] }}>

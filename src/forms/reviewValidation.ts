@@ -182,6 +182,21 @@ export const validateReviewForm = (
       flag("Dq9aH0aZ2wb", "Neonatal death must be within 28 days.", "mustCorrect");
     }
 
+    const ageDays = num(values.quKRjZzkSRA);
+    if (ageDays != null && ageDays > 28) {
+      flag("quKRjZzkSRA", "A perinatal or neonatal death must be within 28 days of birth.", "mustCorrect");
+    } else if (ageDays != null && ageDays < 0) {
+      flag("quKRjZzkSRA", "A perinatal or neonatal death must be within 28 days of birth.", "mustCorrect");
+    }
+    const ageHours = num(values.rDI0uhcVLAk);
+    if (ageHours != null && (ageHours < 0 || ageHours > 23)) {
+      flag("rDI0uhcVLAk", "Hours must be 0 to 23.", "mustCorrect");
+    }
+    const ageMinutes = num(values.rjoVXlCWLYM);
+    if (ageMinutes != null && (ageMinutes < 0 || ageMinutes > 59)) {
+      flag("rjoVXlCWLYM", "Minutes must be 0 to 59.", "mustCorrect");
+    }
+
     const weight = num(values.bDWkcVeQLUc);
     if (weight != null && (weight < 300 || weight > 6000)) {
       flag("bDWkcVeQLUc", "Weight must be 300 to 6,000 g.", "mustCorrect");

@@ -31,7 +31,15 @@ export const DorisReportModal: React.FC<DorisReportModalProps> = ({ report }) =>
             View Report
          </Button>
          <Modal title="Doris Report" visible={visible} onOk={handleOk} onCancel={handleCancel}>
-            <p dangerouslySetInnerHTML={{ __html: nl2br(report || "No computation report available.") }}></p>
+            {(report || "No computation report available.").split(/\n+/).filter(Boolean).map((line, i) =>
+              /age is between day/i.test(line) ? (
+                <p key={i} style={{ color: "#1d4ed8", background: "#eff6ff", padding: "8px 10px", borderLeft: "4px solid #2563eb" }}>
+                  Reminder: {line.replace(/^Warning:\s*/i, "")} Please check the cause. This does not block the certificate.
+                </p>
+              ) : (
+                <p key={i} dangerouslySetInnerHTML={{ __html: nl2br(line) }}></p>
+              )
+            )}
          </Modal>
       </div>
    );

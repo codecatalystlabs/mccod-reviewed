@@ -1,0 +1,48 @@
+.clean-page .clean-aspects {
+  background: #fff;
+  border-radius: 14px;
+  padding: 16px 18px 8px;
+  margin-bottom: 12px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.clean-page .clean-aspects h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+
+.clean-page .clean-aspects > p {
+  margin: 0 0 12px;
+  color: #475569;
+  font-size: 13px;
+}
+
+.clean-aspect-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.clean-aspect-grid article {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #f8fafc;
+}
+
+.clean-aspect-grid h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.clean-aspect-grid p {
+  margin: 0;
+  color: #475569;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.clean-page .clean-aspects .ant-btn {
+  margin-bottom: 12px;
+}

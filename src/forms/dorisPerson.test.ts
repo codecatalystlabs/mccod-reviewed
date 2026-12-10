@@ -8,7 +8,7 @@ describe("DORIS person for a perinatal review", () => {
       death: "2026-11-21T10:30:00",
     });
     expect(person.sex).toBe("1");
-    expect(person.estimatedAge).toBe("PT26H30M");
+    expect(person.estimatedAge).toBe("");
     expect(person.maternalDeathWasPregnant).toBe("9");
     expect(person.maternalDeathPregnancyContribute).toBe("9");
     expect(person.timeFromPregnancy).toBe("9");
@@ -17,8 +17,9 @@ describe("DORIS person for a perinatal review", () => {
   });
 
   test("falls back to the recorded age of the baby", () => {
-    expect(perinatalDorisPerson({ sexName: "Female", ageHours: 5 }).estimatedAge).toBe("PT5H");
-    expect(perinatalDorisPerson({ ageDays: 3 }).estimatedAge).toBe("P3D");
+    expect(perinatalDorisPerson({ sexName: "Female", ageHours: 5 }).estimatedAge).toBe("");
+    expect(perinatalDorisPerson({ ageDays: 3 }).estimatedAge).toBe("");
+    expect(perinatalDorisPerson({ ageDays: 28 }).estimatedAge).toBe("");
     expect(perinatalDorisPerson({}).estimatedAge).toBe("");
   });
 

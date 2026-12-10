@@ -139,6 +139,14 @@ export const Home = observer(() => {
           cta="Open analytics"
           onOpen={() => open("dashboard")}
         />
+        <Tile
+          title="Data cleaning"
+          subtitle="Check completeness, validity, duplicates and the other aspects needed for the best data"
+          color="linear-gradient(135deg, #1d4ed8 0%, #1e3a8a 100%)"
+          icon="dashboard"
+          cta="Open cleaning"
+          onOpen={() => open("cleaning")}
+        />
         <EventDownload />
       </div>
 

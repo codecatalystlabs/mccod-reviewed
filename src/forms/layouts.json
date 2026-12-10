@@ -70,11 +70,15 @@
       },
       {
        "de": "rjoVXlCWLYM",
-       "label": "Age of the baby (Minutes)"
+       "label": "Age of the baby (Minutes)",
+       "min": 0,
+       "max": 59
       },
       {
        "de": "rDI0uhcVLAk",
-       "label": "Age of the baby (Hours)"
+       "label": "Age of the baby (Hours)",
+       "min": 0,
+       "max": 23
       },
       {
        "de": "quKRjZzkSRA",
@@ -369,49 +373,29 @@
      "label": "3.7.4 What was done (tick all applicable)",
      "fields": [
       {
-       "de": "mkQMb4ANZ1C",
-       "label": "Stimulation"
-      },
-      {
        "de": "x7fsCQzTP4G",
        "label": "Suction"
       },
       {
+       "de": "mkQMb4ANZ1C",
+       "label": "Stimulation"
+      },
+      {
        "de": "HeOmzW0Bj8f",
        "label": "Bag and mask"
-      },
-      {
-       "de": "IELb95GgJhj",
-       "label": "Oxygen given"
-      },
-      {
-       "de": "YPDveEOR7Cz",
-       "label": "Endotracheal intubation and positive pressure ventilation"
-      },
-      {
-       "de": "yCUx2f9ed7R",
-       "label": "CPR"
-      },
-      {
-       "de": "CprvAYJIWNv",
-       "label": "3.7.4.1 Medication given"
-      },
-      {
-       "de": "QP3u2BU4E9p",
-       "label": "All"
       }
      ]
     },
     {
-     "label": "3.7.4.2 Medication received (tick all applicable)",
+     "label": "Additional interventions given (tick all applicable)",
      "fields": [
       {
-       "de": "NEW_pdr_med_oxygen_free_flow",
-       "label": "Oxygen free flow"
+       "de": "IELb95GgJhj",
+       "label": "Oxygen"
       },
       {
        "de": "NEW_pdr_med_oxygen_cpap",
-       "label": "Oxygen CPAP"
+       "label": "CPAP"
       },
       {
        "de": "NEW_pdr_med_adrenaline",
@@ -432,6 +416,14 @@
       {
        "de": "NEW_pdr_med_blood_transfusion",
        "label": "Blood transfusion"
+      },
+      {
+       "de": "YPDveEOR7Cz",
+       "label": "Endotracheal intubation and positive pressure ventilation"
+      },
+      {
+       "de": "yCUx2f9ed7R",
+       "label": "CPR"
       },
       {
        "de": "NEW_pdr_med_other",
@@ -1609,231 +1601,218 @@
    "title": "SECTION 6: INTERVENTIONS",
    "groups": [
     {
-     "label": "Antenatal / Intrapartum / Postpartum",
+     "label": "Early pregnancy",
      "fields": [
       {
        "de": "hUT25oOxMmX",
        "label": "Evacuation (Early Pregnancy)"
       },
       {
-       "de": "zRnpKj8GISp",
-       "label": "Evacuation (Antenatal)"
-      },
-      {
-       "de": "qm3ga81qmEC",
-       "label": "Evacuation (Intrapartum)"
-      },
-      {
-       "de": "LojuydZv8Me",
-       "label": "Evacuation (Postpartum)"
-      },
-      {
        "de": "aOIkElUMfoW",
        "label": "IV Fluids (Early Pregnancy)"
-      },
-      {
-       "de": "BWKDsGUDEH3",
-       "label": "IV Fluids (Antenatal)"
-      },
-      {
-       "de": "oxXg2PTeAok",
-       "label": "IV Fluids (Intrapartum)"
-      },
-      {
-       "de": "Nk5boO6Q7Yu",
-       "label": "IV Fluids (Postpartum)"
       },
       {
        "de": "kFUUPTSrZCS",
        "label": "Transfusion (Early Pregnancy)"
       },
       {
-       "de": "VBEFSU4Ezo2",
-       "label": "Transfusion (Antenatal)"
-      },
-      {
-       "de": "fvecJ8TFPRc",
-       "label": "Transfusion (Intrapartum)"
-      },
-      {
-       "de": "S5eg3TWIQIp",
-       "label": "Transfusion (Postpartum)"
-      },
-      {
        "de": "qgkXe3wF21D",
        "label": "Anticonvulsants (Early Pregnancy)"
-      },
-      {
-       "de": "rJfruTDzbma",
-       "label": "Anticonvulsants (Antenatal)"
-      },
-      {
-       "de": "lXdAZeKZn4m",
-       "label": "Anticonvulsants (Intrapartum)"
-      },
-      {
-       "de": "emdE43QBqPp",
-       "label": "Anticonvulsants (Postpartum)"
       },
       {
        "de": "arW1EL6XQpE",
        "label": "Anaesthesia (Early Pregnancy)"
       },
       {
-       "de": "F4qzhohON5N",
-       "label": "Anaesthesia (Antenatal)"
-      },
-      {
-       "de": "kEhmeGfdTGB",
-       "label": "Anaesthesia (Intrapartum)"
-      },
-      {
-       "de": "zKodyA6Vp1b",
-       "label": "Anaesthesia (Postpartum)"
-      },
-      {
        "de": "PBi1HNrSiFj",
        "label": "Uterotonics (Early Pregnancy)"
-      },
-      {
-       "de": "CLQ9osUSTea",
-       "label": "Uterotonics (Antenatal)"
-      },
-      {
-       "de": "LfkUUKPomSf",
-       "label": "Uterotonics (Intrapartum)"
-      },
-      {
-       "de": "h5vsX113hKC",
-       "label": "Uterotonics (Postpartum)"
       },
       {
        "de": "oStdvpxWD7g",
        "label": "Manual removal of placenta (Early Pregnancy)"
       },
       {
-       "de": "NY7O9X3XNRv",
-       "label": "Manual removal of placenta (Antenatal)"
-      },
-      {
-       "de": "hyQ9IWF9uEo",
-       "label": "Manual removal of placenta (Intrapartum)"
-      },
-      {
-       "de": "ObzLdxNcGZY",
-       "label": "Manual removal of placenta (Postpartum)"
-      },
-      {
        "de": "lRT0g2bRtwZ",
        "label": "Caesarean Section (Early Preganancy)"
-      },
-      {
-       "de": "MfICS1uUUdJ",
-       "label": "Caesarean Section (Antenatal)"
-      },
-      {
-       "de": "NuHtNZpdXaD",
-       "label": "Caesarean Section (Intrapartum)"
-      },
-      {
-       "de": "qNNcwXQDFVE",
-       "label": "Caesarean Section (Postpartum)"
       },
       {
        "de": "PpzqCyOQzuS",
        "label": "Laparotomy (Early Pregnancy)"
       },
       {
-       "de": "xGFSkHjvgKn",
-       "label": "Laparotomy (Antenatal)"
-      },
-      {
-       "de": "EBjGwPPITzl",
-       "label": "Laparotomy (Intrapartum)"
-      },
-      {
-       "de": "EDk9wmKnego",
-       "label": "Laparotomy (Postpartum)"
-      },
-      {
        "de": "I9wJoLNkSUp",
        "label": "Hysterectomy (Early Pregnancy)"
-      },
-      {
-       "de": "UO6JbM183Yj",
-       "label": "Hysterectomy (Antenatal)"
-      },
-      {
-       "de": "oZzfT8loS4B",
-       "label": "Hysterectomy (Intrapartum)"
-      },
-      {
-       "de": "G9pNk0X5wJE",
-       "label": "Hysterectomy (Postpartum)"
       },
       {
        "de": "OeuIhu9K7XC",
        "label": "Instrumental Delivery (Early Pregnancy)"
       },
       {
-       "de": "bypev1wrHaJ",
-       "label": "Instrumental Delivery (Antenatal)"
-      },
-      {
-       "de": "N7eTWuQRdy7",
-       "label": "Instrumental Delivery (Intrapartum)"
-      },
-      {
-       "de": "vi73Sj73I1P",
-       "label": "Instrumental Delivery (Postpartum)"
-      },
-      {
        "de": "AqsuNrGpPha",
        "label": "Repair of uterus (Early Pregnancy)"
-      },
-      {
-       "de": "BfyxdIRVPCG",
-       "label": "Repair of uterus (Antenatal)"
-      },
-      {
-       "de": "QspOEbJwvrn",
-       "label": "Repair of uterus (Intrapartum)"
-      },
-      {
-       "de": "V8TuWcrMFE2",
-       "label": "Repair of uterus (Postpartum)"
       },
       {
        "de": "HXSJvazF11O",
        "label": "Perineal repair (Early Pregnancy)"
       },
       {
-       "de": "lz77rqS6fIo",
-       "label": "Perineal repair (Antenatal)"
-      },
-      {
-       "de": "Dhq6iXq1c1Z",
-       "label": "Perineal repair (Intrapartum)"
-      },
-      {
-       "de": "wde8p5nd32l",
-       "label": "Perineal repair (Postpartum)"
-      },
-      {
        "de": "CbT0u1Fx6ZN",
        "label": "Other specify (Early Pregnancy)"
+      }
+     ]
+    },
+    {
+     "label": "Antenatal",
+     "fields": [
+      {
+       "de": "NEW_mdr_antibiotics_antenatal",
+       "label": "Antibiotics"
+      },
+      {
+       "de": "NEW_mdr_antihypertensives_antenatal",
+       "label": "Antihypertensives"
+      },
+      {
+       "de": "BWKDsGUDEH3",
+       "label": "IV Fluids"
+      },
+      {
+       "de": "VBEFSU4Ezo2",
+       "label": "Transfusion"
+      },
+      {
+       "de": "rJfruTDzbma",
+       "label": "Anticonvulsants"
       },
       {
        "de": "dgnTlu8JuQ4",
-       "label": "Other specify (Antenatal)"
+       "label": "Other specify"
+      }
+     ]
+    },
+    {
+     "label": "Intrapartum",
+     "fields": [
+      {
+       "de": "NEW_mdr_antibiotics_intrapartum",
+       "label": "Antibiotics"
+      },
+      {
+       "de": "NEW_mdr_antihypertensives_intrapartum",
+       "label": "Antihypertensives"
+      },
+      {
+       "de": "oxXg2PTeAok",
+       "label": "IV Fluids"
+      },
+      {
+       "de": "fvecJ8TFPRc",
+       "label": "Transfusion"
+      },
+      {
+       "de": "lXdAZeKZn4m",
+       "label": "Anticonvulsants"
+      },
+      {
+       "de": "kEhmeGfdTGB",
+       "label": "Anaesthesia"
+      },
+      {
+       "de": "LfkUUKPomSf",
+       "label": "Uterotonics"
+      },
+      {
+       "de": "hyQ9IWF9uEo",
+       "label": "Manual removal of placenta"
+      },
+      {
+       "de": "NuHtNZpdXaD",
+       "label": "Caesarean Section"
+      },
+      {
+       "de": "EBjGwPPITzl",
+       "label": "Laparotomy"
+      },
+      {
+       "de": "oZzfT8loS4B",
+       "label": "Hysterectomy"
+      },
+      {
+       "de": "N7eTWuQRdy7",
+       "label": "Instrumental Delivery"
+      },
+      {
+       "de": "QspOEbJwvrn",
+       "label": "Repair of uterus"
+      },
+      {
+       "de": "Dhq6iXq1c1Z",
+       "label": "Perineal repair"
       },
       {
        "de": "IRv21OKIBgM",
-       "label": "Other specify (Intrapartum)"
+       "label": "Other specify"
+      }
+     ]
+    },
+    {
+     "label": "Postpartum",
+     "fields": [
+      {
+       "de": "NEW_mdr_antibiotics_postpartum",
+       "label": "Antibiotics"
+      },
+      {
+       "de": "NEW_mdr_antihypertensives_postpartum",
+       "label": "Antihypertensives"
+      },
+      {
+       "de": "LojuydZv8Me",
+       "label": "Evacuation"
+      },
+      {
+       "de": "Nk5boO6Q7Yu",
+       "label": "IV Fluids"
+      },
+      {
+       "de": "S5eg3TWIQIp",
+       "label": "Transfusion"
+      },
+      {
+       "de": "emdE43QBqPp",
+       "label": "Anticonvulsants"
+      },
+      {
+       "de": "zKodyA6Vp1b",
+       "label": "Anaesthesia"
+      },
+      {
+       "de": "h5vsX113hKC",
+       "label": "Uterotonics"
+      },
+      {
+       "de": "ObzLdxNcGZY",
+       "label": "Manual removal of placenta"
+      },
+      {
+       "de": "EDk9wmKnego",
+       "label": "Laparotomy"
+      },
+      {
+       "de": "G9pNk0X5wJE",
+       "label": "Hysterectomy"
+      },
+      {
+       "de": "V8TuWcrMFE2",
+       "label": "Repair of uterus"
+      },
+      {
+       "de": "wde8p5nd32l",
+       "label": "Perineal repair"
       },
       {
        "de": "qDBN7ZbRhgp",
-       "label": "Other specify (Postpartum)"
+       "label": "Other specify"
       }
      ]
     }
@@ -2133,6 +2112,64 @@
       {
        "de": "C3RST8YWsXt",
        "label": "11. Unknown"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "title": "ICD-11 certificate details",
+   "groups": [
+    {
+     "label": null,
+     "fields": [
+      {
+       "de": "ZYKmQ9GPOaF",
+       "label": "Full name of the deceased",
+       "hint": "Filled with the mother's initials at first. Type the full name."
+      },
+      {
+       "de": "q7e7FOXKnOf",
+       "label": "Age at death (completed years)",
+       "hint": "Filled from the age entered for the mother."
+      },
+      {
+       "de": "xNCSFrgdUgi",
+       "label": "Place of death",
+       "hint": "Filled from 3.1 Where did the death occur? Required to save the ICD-11 certificate.",
+       "required": true,
+       "options": [
+        {
+         "code": "HealthFacility",
+         "name": "Health Facility"
+        },
+        {
+         "code": "Home",
+         "name": "Home"
+        },
+        {
+         "code": "In_transit_from_Home",
+         "name": "In transit from Home"
+        },
+        {
+         "code": "During_Referral",
+         "name": "During Referral"
+        }
+       ]
+      },
+      {
+       "de": "twVlVWM3ffz",
+       "label": "Certificate approval",
+       "options": [
+        {
+         "code": "Not Approved",
+         "name": "Not Approved"
+        },
+        {
+         "code": "Approved",
+         "name": "Approved"
+        }
+       ]
       }
      ]
     }

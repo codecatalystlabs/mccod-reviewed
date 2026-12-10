@@ -147,4 +147,4 @@ export interface FormDefinition {
 export type FormId = "mdr" | "pdr" | "cdr" | "mccod" | "mdn" | "pdn";
 
 /** "records" opens the legacy MCCOD case list + analytics flow. */
-export type FormModule = "home" | "dashboard" | "records" | FormId;
+export type FormModule = "home" | "dashboard" | "cleaning" | "records" | FormId;

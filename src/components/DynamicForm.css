@@ -987,8 +987,5 @@
 }
 .dform-list-item.ant-form-item { margin-bottom: 4px; }
 .dform-inline-flag { color: #d4380d; font-size: 12px; margin-top: 2px; }
-.dform-unsaved-alert { margin-bottom: 12px; }
-.dform-unsaved-list { margin-top: 6px; font-size: 12px; opacity: 0.85; }
-
 .dform-clear-answer { margin-left: 12px; font-size: 12px; font-weight: 600; color: #1d4ed8; cursor: pointer; }
 .dform-clear-answer:hover { text-decoration: underline; }

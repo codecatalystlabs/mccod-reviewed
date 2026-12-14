@@ -1,6 +1,6 @@
 import moment from "moment";
 import { getFormDefinition } from "./registry";
-import { applySkipEffects, computeSkipState, stayDuration } from "./skipLogic";
+import { applySkipEffects, computeSkipState, stayDuration, withMaceratedDeathDate } from "./skipLogic";
 import { confirmFlags, flagsByField, mustCorrectFlags, validateReviewForm } from "./reviewValidation";
 
 const mdr = getFormDefinition("mdr");
@@ -233,5 +233,44 @@ describe("MCH017 time spent in the facility", () => {
 
   test("is closed for a stillbirth", () => {
     expect(hidden(pdr, { TiPl1iLI30H: "Fresh Still Birth" }).has("NEW_pdr_neonatal_stay_days")).toBe(true);
+  });
+});
+
+describe("stillbirth date of death", () => {
+  test("a macerated notification defaults the date of death to the delivery date and keeps it visible", () => {
+    const values = { gBhV2LXen0l: "MSB (Macerated Stillbirth)", f4iqSVSIif1: "2026-05-01T08:30:00" };
+    const patch = applySkipEffects({ gBhV2LXen0l: values.gBhV2LXen0l }, values, {}, "pdn");
+    expect(moment(patch.lN4hzVULEdF).format("YYYY-MM-DD")).toBe("2026-05-01");
+    expect(computeSkipState("pdn", getFormDefinition("pdn"), values, {}).hiddenFields.has("lN4hzVULEdF")).toBe(false);
+  });
+
+  test("changing the delivery date on a macerated notification updates the date of death", () => {
+    const values = { gBhV2LXen0l: "MSB (Macerated Stillbirth)", f4iqSVSIif1: "2026-06-02", lN4hzVULEdF: "2026-05-01" };
+    const patch = applySkipEffects({ f4iqSVSIif1: values.f4iqSVSIif1 }, values, {}, "pdn");
+    expect(moment(patch.lN4hzVULEdF).format("YYYY-MM-DD")).toBe("2026-06-02");
+  });
+
+  test("a fresh stillbirth notification copies the delivery date onto the visible date of death", () => {
+    const values = { gBhV2LXen0l: "FSB (Fresh Stillbirth)", f4iqSVSIif1: "2026-05-01" };
+    const patch = applySkipEffects({ gBhV2LXen0l: values.gBhV2LXen0l }, values, {}, "pdn");
+    expect(moment(patch.lN4hzVULEdF).format("YYYY-MM-DD")).toBe("2026-05-01");
+    expect(computeSkipState("pdn", getFormDefinition("pdn"), values, {}).hiddenFields.has("lN4hzVULEdF")).toBe(false);
+  });
+
+  test("a stillbirth review fills the date of death from the delivery date", () => {
+    const values = { TiPl1iLI30H: "Macerated Still Birth", RpkIvgOOZJt: "2026-05-01T08:30:00" };
+    const next = withMaceratedDeathDate("pdr", values, {});
+    expect(moment(next.Dq9aH0aZ2wb).format("YYYY-MM-DD")).toBe("2026-05-01");
+    expect(withMaceratedDeathDate("pdr", { ...values, Dq9aH0aZ2wb: "2026-05-02" }, {}).Dq9aH0aZ2wb).toBe("2026-05-02");
+    const fresh = applySkipEffects(
+      { TiPl1iLI30H: "Fresh Still Birth" },
+      { TiPl1iLI30H: "Fresh Still Birth", RpkIvgOOZJt: "2026-05-03T08:30:00" },
+      {},
+      "pdr",
+      getFormDefinition("pdr"),
+      {}
+    );
+    expect(moment(fresh.Dq9aH0aZ2wb).format("YYYY-MM-DD")).toBe("2026-05-03");
+    expect(computeSkipState("pdr", getFormDefinition("pdr"), { TiPl1iLI30H: "Fresh Still Birth" }, {}).hiddenFields.has("Dq9aH0aZ2wb")).toBe(false);
   });
 });

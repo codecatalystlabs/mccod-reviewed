@@ -644,6 +644,52 @@ const applyMccodRules = (
   });
 };
 
+export const PDN_BIRTH_DATE = "f4iqSVSIif1";
+export const PDN_DEATH_DATE = "lN4hzVULEdF";
+export const PDN_DEATH_TYPE = "gBhV2LXen0l";
+
+const stillbirthType = (label: string, raw: any) => {
+  const text = `${label} ${raw == null ? "" : String(raw)}`;
+  return /macerated|mercerated|fresh/i.test(text) && !/neonatal/i.test(text);
+};
+
+/** Date of death copied from the birth or delivery date. */
+export const deathDateFromBirth = (birth: any) => {
+  if (!hasValue(birth)) return undefined;
+  if (moment.isMoment(birth)) return birth.clone();
+  const parsed = moment(birth);
+  return parsed.isValid() ? parsed : birth;
+};
+
+/**
+ * Fresh and macerated stillbirths use the birth or delivery date as the date of death.
+ * The date of death stays visible so the populated value can be seen and corrected.
+ */
+export const withMaceratedDeathDate = (
+  formId: FormId,
+  values: Values,
+  meta: Record<string, DeMeta>,
+  overwrite = false
+): Values => {
+  if (formId === "pdn") {
+    const type = optionLabel(PDN_DEATH_TYPE, values[PDN_DEATH_TYPE], meta);
+    if (!stillbirthType(type, values[PDN_DEATH_TYPE])) return values;
+    if (!overwrite && hasValue(values[PDN_DEATH_DATE])) return values;
+    const next = deathDateFromBirth(values[PDN_BIRTH_DATE]);
+    if (next === undefined) return values;
+    return { ...values, [PDN_DEATH_DATE]: next };
+  }
+  if (formId === "pdr") {
+    const type = optionLabel(perinatalDeathType, values[perinatalDeathType], meta);
+    if (!stillbirthType(type, values[perinatalDeathType])) return values;
+    if (!overwrite && hasValue(values[PDR_DEATH])) return values;
+    const next = deathDateFromBirth(values.RpkIvgOOZJt);
+    if (next === undefined) return values;
+    return { ...values, [PDR_DEATH]: next };
+  }
+  return values;
+};
+
 /** Side-effects when values change (auto-fill, clear invalid/hidden answers). */
 export const applySkipEffects = (
   changed: Values,
@@ -655,6 +701,14 @@ export const applySkipEffects = (
 ): Values => {
   if (formId === "cdr") return {};
   const patch = baseSkipEffects(changed, values, meta, formId, def);
+  if (formId === "pdn" && (PDN_DEATH_TYPE in changed || PDN_BIRTH_DATE in changed)) {
+    const next = withMaceratedDeathDate("pdn", values, meta, true);
+    if (next !== values) patch[PDN_DEATH_DATE] = next[PDN_DEATH_DATE];
+  }
+  if (formId === "pdr" && (perinatalDeathType in changed || "RpkIvgOOZJt" in changed)) {
+    const next = withMaceratedDeathDate("pdr", values, meta, true);
+    if (next !== values) patch[PDR_DEATH] = next[PDR_DEATH];
+  }
   if ((formId !== "mdr" && formId !== "pdr") || !def) return patch;
 
   // Clear whatever this change just closed ("Close, Clear, Reopen").
@@ -1024,12 +1078,6 @@ export const computeSkipState = (
     applyCdrRules(values, def, state, childFieldsForDisplay(childFieldIds), meta);
   }
 
-  if (formId === "pdn") {
-    const pdnType = optionLabel("gBhV2LXen0l", values.gBhV2LXen0l, meta);
-    if (/macerated/i.test(pdnType)) {
-      state.hiddenFields.add("lN4hzVULEdF");
-    }
-  }
 
   return state;
 };

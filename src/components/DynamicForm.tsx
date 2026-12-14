@@ -56,7 +56,7 @@ import {
 import { answered, childDateOfDeath, childDerivedValues, childFieldsForDisplay, extendChildLayout, formatFacilityStay, isChildReviewOverdue, isPendingChildField } from "../forms/childReview";
 import { FormField, FormGroup, ListColumn } from "../forms/types";
 import { confirmFlags, flagsByField, mustCorrectFlags, validateReviewForm } from "../forms/reviewValidation";
-import { fromDhis2DeId, isMappedPendingDe, toDhis2DeId } from "../forms/pendingDataElements";
+import { fromDhis2DeId, toDhis2DeId } from "../forms/pendingDataElements";
 import { perinatalDorisPerson } from "../forms/dorisPerson";
 import {
   applySkipEffects,
@@ -71,6 +71,7 @@ import {
   PDR_DEATH,
   PDR_STAY,
   stayDuration,
+  withMaceratedDeathDate,
 } from "../forms/skipLogic";
 import { LoadingOutlined, InfoCircleOutlined } from "@ant-design/icons";
 import { MccodTableSection } from "./MccodTableSection";
@@ -1561,6 +1562,9 @@ export const DynamicForm = observer(() => {
       if (stay) PDR_STAY.forEach((de, i) => { out[de] = stay[i]; });
       if (isTicked(out.IELb95GgJhj) || isTicked(out.NEW_pdr_med_oxygen_free_flow)) out.IELb95GgJhj = true;
     }
+    if (def?.id === "pdn" || def?.id === "pdr") {
+      Object.assign(out, withMaceratedDeathDate(def.id, out, dynamicFormStore.meta));
+    }
     if (def?.id === "mdr") {
       if (!answered(out.ZYKmQ9GPOaF) && answered(out.FIfoObQJvNp)) out.ZYKmQ9GPOaF = out.FIfoObQJvNp;
       if (!answered(out.q7e7FOXKnOf) && answered(out.iJqBq0kQtWO)) out.q7e7FOXKnOf = out.iJqBq0kQtWO;
@@ -1680,7 +1684,7 @@ export const DynamicForm = observer(() => {
   };
 
   const handleSave = async () => {
-    const values = collectValues();
+    const values = withMaceratedDeathDate(def.id, collectValues(), dynamicFormStore.meta);
     if (def.id === "cdr") {
       await saveChildReview("complete");
       return;
@@ -2488,21 +2492,6 @@ export const DynamicForm = observer(() => {
     });
   };
 
-  // Questions shown on the form whose data element is not on the programme
-  // stage yet. DHIS2 would reject them, so the save leaves them out silently;
-  // tell the reviewer instead.
-  const unsavedQuestions: string[] = [];
-  if ((def.id === "mdr" || def.id === "pdr") && !dynamicFormStore.loadingMeta && dynamicFormStore.stageDataElements.size > 0) {
-    def.layout.forEach((sec, si) => {
-      if (/CERTIFIED CAUSE|ICD-11 certificate/i.test(sec.title)) return;
-      sec.groups.forEach((g) => g.fields.forEach((f) => {
-        if (!isFieldVisible(f, si, skip) || f.de === "ZkNDFfFSTYg" || f.readOnly) return;
-        const resolved = isMappedPendingDe(f.de) ? toDhis2DeId(f.de) : f.de;
-        if (!dynamicFormStore.stageDataElements.has(resolved)) unsavedQuestions.push(f.label || f.de);
-      }));
-    });
-  }
-
   const clampedStep = Math.min(currentStep, Math.max(0, stepKeys.length - 1));
   const activeStepKey = stepKeys[clampedStep];
   const activeSi = activeStepKey != null ? Number(activeStepKey) : null;
@@ -2705,29 +2694,6 @@ export const DynamicForm = observer(() => {
                 {def.isMccod && def.caseNumberField && (
                   <MccodToMaternalLinkageBanner
                     caseNumber={resolvedCaseNumber}
-                  />
-                )}
-
-                {unsavedQuestions.length > 0 && (
-                  <Alert
-                    className="dform-unsaved-alert"
-                    type="warning"
-                    showIcon
-                    message={`${unsavedQuestions.length} question${unsavedQuestions.length === 1 ? "" : "s"} on this form cannot be saved yet`}
-                    description={
-                      <>
-                        Their data elements are not on the DHIS2 programme stage, so answers to them are not stored.
-                        Ask a DHIS2 administrator to add them to the programme stage
-                        {unsavedQuestions.some((label) => /Antibiotics|Antihypertensives/i.test(label))
-                          ? " (scripts/apply-intervention-metadata.js --apply)"
-                          : ""}
-                        .
-                        <div className="dform-unsaved-list">
-                          {unsavedQuestions.slice(0, 12).join("; ")}
-                          {unsavedQuestions.length > 12 ? `; and ${unsavedQuestions.length - 12} more` : ""}
-                        </div>
-                      </>
-                    }
                   />
                 )}
 

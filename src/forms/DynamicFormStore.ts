@@ -4,7 +4,7 @@ import { notification } from "antd";
 import { store as mainStore } from "../Store";
 import { FormDefinition, FormId } from "./types";
 import { answered, ChildFieldIds, childDateOfDeath, childDerivedValues, childFields, extendChildLayout, isPendingChildField, resolveChildFields, validateChildReview } from "./childReview";
-import { computeSkipState, isNo, isYes, MDR_ADMISSION, MDR_DEATH, MDR_STAY, PDR_ADMISSION, PDR_DEATH, PDR_STAY, maternalPregnancyOutcome, stayDuration } from "./skipLogic";
+import { computeSkipState, isNo, isYes, MDR_ADMISSION, MDR_DEATH, MDR_STAY, PDR_ADMISSION, PDR_DEATH, PDR_STAY, maternalPregnancyOutcome, stayDuration, withMaceratedDeathDate } from "./skipLogic";
 import {
   fromDhis2DeId,
   isMappedPendingDe,
@@ -1307,6 +1307,9 @@ class DynamicFormStore {
         showSaveFailure(`Failed to save ${def.title}`, "Select the outcome of pregnancy in Section 5.");
         return false;
       }
+    }
+    if (def.id === "pdn" || def.id === "pdr") {
+      values = withMaceratedDeathDate(def.id, values, this.meta);
     }
     if (def.id === "pdr") {
       // Time in the facility before death always follows admission and death.
